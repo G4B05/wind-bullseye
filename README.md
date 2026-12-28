@@ -22,7 +22,7 @@ While the app is on screen it rechecks warnings every 2 minutes and the forecast
 
 ## Feedback
 
-Ideas and problems: [open an issue](https://github.com/G4B05/wind-bullseye/issues/new/choose). The app links to the same forms, in `.github/ISSUE_TEMPLATE`, and fills in only its version.
+Ideas and problems: [send feedback](https://docs.google.com/forms/d/e/1FAIpQLScmQLe2LhaE8HWJCf4yNIp506Ano9itZINFWaTOWx4WBsVwEw/viewform), no account needed. The app links to the same form and passes nothing to it.
 
 ## Privacy
 

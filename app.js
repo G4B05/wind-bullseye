@@ -495,12 +495,6 @@ function drawFreshness() {
 }
 $('refresh').onclick = () => refresh(true);
 
-// Feedback forms get the app version filled in, and nothing about the reader or their places.
-globalThis.caches?.keys().then(keys => {
-  const v = keys.find(k => k.startsWith('wind-bullseye-'))?.slice('wind-bullseye-'.length);
-  if (v) for (const a of document.querySelectorAll('.feedbackLinks a')) a.href += `&version=${v}`;
-}).catch(() => {});
-
 for (const k in UNITS) $('unit').append(el('option', { value: k, textContent: UNITS[k].label }));
 $('unit').value = state.unit;
 $('unit').onchange = e => { state.unit = e.target.value; store.set('unit', state.unit); render(); };
