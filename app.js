@@ -114,9 +114,21 @@ function refresh(now = false) {
 }
 
 const savePlaces = () => { store.set('place', state.place); store.set('recents', state.places); };
+// The app may be open twice (a tab and the installed app). Start every change from the stored list,
+// so an old window can never overwrite places added in a newer one.
+function syncPlaces() {
+  const saved = store.get('recents', null);
+  if (Array.isArray(saved)) state.places = saved;
+}
+addEventListener('storage', e => {
+  if (e.key !== 'wb.recents') return;
+  syncPlaces();
+  if ($('placeDlg').open) drawPlaces();
+});
 
 function choose(p) {
   p = { ...p, lat: +(+p.lat).toFixed(3), lon: +(+p.lon).toFixed(3) };
+  syncPlaces();
   // The order of saved places stays put, so switching is always the same tap.
   const known = state.places.find(x => samePlace(x, p));
   if (!known) state.places.push(p);
@@ -130,12 +142,15 @@ function choose(p) {
 }
 
 function removePlace(p) {
+  syncPlaces();
   const at = state.places.findIndex(x => samePlace(x, p)), wasOpen = samePlace(p, state.place);
   if (at < 0) return;
   state.places.splice(at, 1);
   if (wasOpen) { state.place = state.places[Math.min(at, state.places.length - 1)] || null; state.sel = 0; }
   savePlaces(); saveEntries(); refresh(); render();
   return () => { // undo
+    syncPlaces();
+    if (state.places.some(x => samePlace(x, p))) return;
     state.places.splice(at, 0, p);
     if (wasOpen) state.place = p;
     savePlaces(); refresh(); render();
@@ -155,6 +170,7 @@ async function nameIt(p) {
   } catch (e) {
     if (e.status !== 404) return naming.delete(key); // try again at the next refresh
   }
+  syncPlaces();
   for (const x of [state.place, ...state.places]) if (samePlace(x, p)) { if (name) x.name = name; delete x.unnamed; }
   savePlaces(); render();
   if ($('placeDlg').open) drawPlaces();
@@ -497,6 +513,7 @@ function expandSearch(open, focus = false) {
 $('searchToggle').onclick = () => expandSearch($('searchPanel').hidden, true);
 
 function openPicker() {
+  syncPlaces();
   $('undo').hidden = true;
   drawPlaces();
   expandSearch(!state.places.length);
@@ -516,6 +533,7 @@ $('searchForm').onsubmit = async e => {
   e.preventDefault();
   const q = $('q').value.trim(), id = ++searchId;
   if (!q) return;
+  $('q').blur(); // close the keyboard now, so the results are not moving when they are tapped
   const c = parseCoords(q);
   if (c) return choose({ ...c, name: `${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}`, unnamed: true });
   msg('Searching…'); $('results').replaceChildren();
@@ -530,6 +548,9 @@ $('searchForm').onsubmit = async e => {
       const hits = found.filter(r => want.every((w, i) => [r.admin1, r.country, r.country_code, rest[i].toUpperCase() === 'USA' ? 'usa' : ''].some(x => x?.toLowerCase().startsWith(w))));
       if (hits.length) found = hits;
     }
+    // The service also returns former or alternative names: drop them when real matches exist.
+    const named = found.filter(r => r.name.toLowerCase().includes(town.toLowerCase()));
+    if (named.length) found = named;
     listResults(found.slice(0, 8).map(r => ({ name: stateCode[r.admin1] && r.country_code === 'US' ? `${r.name}, ${stateCode[r.admin1]}` : r.name, detail: [r.admin1, r.country].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude })));
     msg(found.length ? '' : `No place called "${q}". Check the spelling or enter coordinates like 41.88, -87.63.`);
   } catch {

@@ -137,6 +137,8 @@ td .sw svg{display:block;width:10px;height:10px}
 a{color:var(--accent)}
 
 dialog{border:0;border-radius:12px;background:var(--bg);color:var(--ink);width:min(640px,calc(100vw - 24px));max-height:88dvh;padding:0 20px 20px;overscroll-behavior:contain}
+/* Pinned to the top: a centered dialog moves when the keyboard or the results change its height. */
+#placeDlg{margin-top:calc(env(safe-area-inset-top) + 60px);max-height:calc(100dvh - env(safe-area-inset-top) - 76px)}
 dialog::backdrop{background:rgb(5 20 24/.55)}
 .dlgHead{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0 10px;z-index:1}
 .dlgHead h2{font-size:1.25rem}
