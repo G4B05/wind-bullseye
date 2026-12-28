@@ -1,4 +1,4 @@
-import { highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -16,14 +16,29 @@ const store = {
 
 const region = (navigator.language.split('-')[1] || '').toUpperCase();
 const state = {
-  place: store.get('place', null), recents: store.get('recents', []),
+  place: store.get('place', null), places: store.get('recents', []),
   palette: store.get('palette', 'gradient'),
   unit: store.get('unit', region === 'US' || region === 'GB' ? 'mph' : 'kmh'),
-  data: null, alerts: null, bands: [], live: [], sel: 0, note: '', loading: false,
+  bands: [], live: [], sel: 0,
+  // Everything about the open place lives in its own entry, so places can never mix.
+  get entry() { return this.place ? entryOf(this.place) : {}; },
+  get data() { return this.entry.data; },
+  get alerts() { return this.entry.alerts; },
 };
 if (!UNITS[state.unit]) state.unit = 'mph';
 const nowS = () => Date.now() / 1000;
 const keyOf = p => `${p.lat},${p.lon}`;
+const samePlace = (a, b) => !!a && !!b && keyOf(a) === keyOf(b);
+
+// key -> { data, alerts, windBusy, windFailed, alertsBusy, alertsFailed }
+const entries = store.get('cache', {});
+const entryOf = p => (entries[keyOf(p)] ??= {});
+function saveEntries() {
+  const keep = new Set([state.place, ...state.places].filter(Boolean).map(keyOf)), out = {};
+  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts };
+  store.set('cache', out);
+}
+if (state.place && !state.places.some(p => samePlace(p, state.place))) state.places.push(state.place);
 
 // ---------- data ----------
 async function getJSON(url, ms = 15000) {
@@ -46,7 +61,7 @@ async function fetchWind(p) {
   ]);
   const high = g && highestGusts(d.hourly, g.hourly);
   if (high) d.hourly.gust_high = high.values;
-  return { hourly: d.hourly, current: d.current, tz: d.timezone, at: nowS(), models: high?.models || 1 };
+  return { hourly: d.hourly, current: d.current, tz: d.timezone, at: nowS(), models: high?.models || 1, partial: !g };
 }
 
 async function fetchAlerts(p) {
@@ -59,58 +74,90 @@ async function fetchAlerts(p) {
   }
 }
 
-let loadId = 0;
-async function load() {
-  const p = state.place;
-  if (!p) return;
-  const id = ++loadId, key = keyOf(p);
-  state.loading = true; render();
-  const [w, a] = await Promise.allSettled([fetchWind(p), fetchAlerts(p)]);
-  if (id !== loadId) return; // a newer place was chosen while this was in flight
-  state.loading = false;
-  if (w.status === 'fulfilled') state.data = w.value;
-  if (a.status === 'fulfilled') state.alerts = { ...a.value, failed: false };
-  else state.alerts = { covered: true, list: [], at: null, ...state.alerts, failed: true };
-  if (w.status === 'rejected' || a.status === 'rejected') lastLoad = 0; // try again at the next minute tick
-  state.note = '';
-  if (w.status === 'rejected') {
-    state.note = state.data
-      ? `${navigator.onLine ? 'The forecast could not be updated.' : 'You are offline.'} Showing the one from ${stamp(state.data.at)}.`
-      : `${navigator.onLine ? 'The forecast could not be loaded.' : 'You are offline and this place has no saved forecast.'} Trying again shortly.`;
+// Wind and warnings load separately: a slow forecast must never hold back a warning.
+// A reply is filed under the place it was requested for, even if another place is open by then.
+async function load(p, kind) {
+  const e = entryOf(p), wind = kind === 'wind', busy = kind + 'Busy', failed = kind + 'Failed';
+  if (e[busy]) return;
+  e[busy] = true;
+  if (samePlace(p, state.place)) render();
+  try {
+    const got = await (wind ? fetchWind(p) : fetchAlerts(p));
+    if (wind) {
+      // Other models missing this time: keep their last gusts rather than let the peak drop, and retry soon.
+      const old = e.data?.hourly;
+      if (got.partial && old?.gust_high && e.data.models > 1) {
+        got.hourly.gust_high = highestGusts(got.hourly, { time: old.time, wind_gusts_10m: old.gust_high }).values;
+        got.models = e.data.models;
+      }
+      e.windRetry = got.partial ? nowS() : 0;
+      e.data = got;
+    } else e.alerts = got;
+    e[failed] = 0;
+  } catch {
+    e[failed] = nowS();
   }
-  const cache = store.get('cache', {});
-  cache[key] = { data: state.data, alerts: state.alerts };
-  const keep = new Set([key, ...state.recents.map(keyOf)]);
-  for (const k in cache) if (!keep.has(k)) delete cache[k];
-  store.set('cache', cache);
+  e[busy] = false;
+  saveEntries();
+  if (samePlace(p, state.place)) render();
+}
+
+// Refreshes whatever is due for the open place. `now` ignores the schedule.
+function refresh(now = false) {
+  const p = state.place;
+  if (!p || document.hidden) return;
+  const e = entryOf(p);
+  if (now || isDue('wind', e.data?.at, e.windFailed || e.windRetry, nowS())) load(p, 'wind');
+  if (now || isDue('alerts', e.alerts?.at, e.alertsFailed, nowS())) load(p, 'alerts');
+  if (p.unnamed) nameIt(p);
   render();
 }
 
+const savePlaces = () => { store.set('place', state.place); store.set('recents', state.places); };
+
 function choose(p) {
   p = { ...p, lat: +(+p.lat).toFixed(3), lon: +(+p.lon).toFixed(3) };
-  state.place = p;
-  state.recents = [p, ...state.recents.filter(r => keyOf(r) !== keyOf(p))].slice(0, 6);
-  store.set('place', p); store.set('recents', state.recents);
-  restore();
+  // The order of saved places stays put, so switching is always the same tap.
+  const known = state.places.find(x => samePlace(x, p));
+  if (!known) state.places.push(p);
+  state.place = known || p;
   state.sel = 0;
+  savePlaces();
   if ($('placeDlg').open) $('placeDlg').close();
-  if (p.unnamed) nameIt(p);
-  load();
+  scrollTo(0, 0);
+  load(state.place, 'alerts'); // always recheck warnings on a switch, whatever the schedule says
+  refresh();
 }
-function restore() {
-  const c = state.place && store.get('cache', {})[keyOf(state.place)];
-  state.data = c?.data || null; state.alerts = c?.alerts || null; state.note = '';
+
+function removePlace(p) {
+  const at = state.places.findIndex(x => samePlace(x, p)), wasOpen = samePlace(p, state.place);
+  if (at < 0) return;
+  state.places.splice(at, 1);
+  if (wasOpen) { state.place = state.places[Math.min(at, state.places.length - 1)] || null; state.sel = 0; }
+  savePlaces(); saveEntries(); refresh(); render();
+  return () => { // undo
+    state.places.splice(at, 0, p);
+    if (wasOpen) state.place = p;
+    savePlaces(); refresh(); render();
+  };
 }
 
 // Coordinates have no name; the weather service can supply the nearest US town.
+const naming = new Set();
 async function nameIt(p) {
+  const key = keyOf(p);
+  if (naming.has(key)) return;
+  naming.add(key);
+  let name;
   try {
     const r = (await getJSON(`https://api.weather.gov/points/${p.lat},${p.lon}`)).properties.relativeLocation.properties;
-    const name = `${r.distance?.value > 8000 ? 'Near ' : ''}${r.city}, ${r.state}`;
-    for (const x of [state.place, ...state.recents]) if (keyOf(x) === keyOf(p)) { x.name = name; delete x.unnamed; }
-    store.set('place', state.place); store.set('recents', state.recents);
-    render();
-  } catch { /* outside the US: keep the coordinates */ }
+    name = `${r.distance?.value > 8000 ? 'Near ' : ''}${r.city}, ${r.state}`;
+  } catch (e) {
+    if (e.status !== 404) return naming.delete(key); // try again at the next refresh
+  }
+  for (const x of [state.place, ...state.places]) if (samePlace(x, p)) { if (name) x.name = name; delete x.unnamed; }
+  savePlaces(); render();
+  if ($('placeDlg').open) drawPlaces();
 }
 
 // ---------- formatting ----------
@@ -119,6 +166,11 @@ const fmt = (s, o) => new Intl.DateTimeFormat(undefined, { timeZone: tz(), ...o 
 const clock = s => fmt(s, { hour: 'numeric', minute: '2-digit' }).replace(/:00(?=\s?[AP]M)/i, '');
 const day = s => fmt(s, { weekday: 'short' });
 const stamp = s => `${day(s)} ${clock(s)}`;
+// When the app last fetched something: the reader's own clock, not the place's.
+const fetched = s => {
+  const d = new Date(s * 1000), today = d.toDateString() === new Date().toDateString();
+  return d.toLocaleString(undefined, { ...(today ? {} : { weekday: 'short' }), hour: 'numeric', minute: '2-digit' });
+};
 const span = (a, b) => `${stamp(a)} – ${day(a) === day(b) ? clock(b) : stamp(b)}`;
 const unitLabel = () => UNITS[state.unit].label;
 const sp = v => conv(v, state.unit);
@@ -259,12 +311,13 @@ function drawRows() {
 // ---------- warnings ----------
 const level = s => (s === 'Extreme' ? 'extreme' : s === 'Severe' ? 'severe' : 'minor');
 const phase = a => {
+  if (!tz()) return a.start > nowS() ? 'Starts later' : 'In effect now'; // no local clock until the forecast arrives
   const end = a.end ? stamp(a.end) : null;
   if (a.start > nowS()) return `Starts ${stamp(a.start)}${end ? `, ends ${end}` : ''}`;
   return end ? `In effect until ${end}` : 'In effect now';
 };
 function drawAlerts() {
-  const box = $('alerts'), a = state.alerts;
+  const box = $('alerts'), a = state.alerts, e = state.entry;
   state.live = a ? liveAlerts(a.list, nowS()) : [];
   const quiet = t => box.replaceChildren(el('p', { className: 'quiet', textContent: t }));
   if (!state.place) return box.replaceChildren();
@@ -277,15 +330,16 @@ function drawAlerts() {
         ...(top.gust ? [el('small', { textContent: `Gusts up to ${sp(top.gust)} ${unitLabel()} possible` })] : []),
         el('small', { textContent: phase(top) }),
         ...(more ? [el('small', { textContent: `and ${more} more: ${[...new Set(state.live.slice(1).map(x => x.event))].join(', ')}` })] : []),
-        ...(a.failed ? [el('small', { textContent: `Could not refresh. Last checked ${stamp(a.at)}` })] : [])),
+        ...(e.alertsFailed ? [el('small', { textContent: `Could not check for changes since ${fetched(a.at)}` })] : [])),
       el('span', { className: 'more', textContent: 'Details' }));
     btn.setAttribute('aria-haspopup', 'dialog');
     btn.onclick = openAlerts;
     return box.replaceChildren(btn);
   }
-  if (!a) return quiet('Checking for warnings…');
-  if (a.failed) return quiet('Warnings could not be checked. There may be one in effect.');
-  if (!a.covered) return quiet('Warnings are not available here. They cover the United States only.');
+  if (a && !a.covered) return quiet('Warnings are not available here. They cover the United States only.');
+  if (e.alertsFailed && !e.alertsBusy) return quiet('Warnings could not be checked. There may be one in effect.');
+  // Only a recent check may claim there is nothing; an old one waits for the new reply.
+  if (!a || nowS() - a.at > ALL_CLEAR_AGE) return quiet('Checking for warnings…');
   quiet('No warnings in effect');
 }
 function openAlerts() {
@@ -312,15 +366,30 @@ function render() {
   $('empty').hidden = !!p;
   state.bands = state.data ? buildBands(state.data.hourly, nowS()) : [];
   drawAlerts();
-  let note = state.note;
-  if (state.data && !state.bands.length) note = `The saved forecast from ${stamp(state.data.at)} has run out. Connect to load a new one.`;
-  else if (p && !state.data && state.loading) note = 'Loading the forecast…';
+  const e = state.entry, d = state.data;
+  let note = '';
+  if (d && !state.bands.length) note = `The saved forecast from ${fetched(d.at)} has run out. Connect to load a new one.`;
+  else if (e.windBusy) note = d ? '' : 'Loading the forecast…';
+  else if (e.windFailed && d) note = `${navigator.onLine ? 'The forecast could not be updated.' : 'You are offline.'} Showing the one from ${fetched(d.at)}.`;
+  else if (e.windFailed) note = `${navigator.onLine ? 'The forecast could not be loaded.' : 'You are offline and this place has no saved forecast.'} Trying again shortly.`;
+  drawFreshness();
   $('notice').hidden = !note; $('notice').textContent = note;
   $('forecast').hidden = !p || !state.bands.length;
   if (!state.bands.length) return;
   drawDial(); drawPeak(); drawRows(); drawKey(); select(state.sel);
-  $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Max gust is the highest of ${state.data.models} models.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} Updated ${stamp(state.data.at)}. Times are local to the place.`);
+  $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Max gust is the highest of ${state.data.models} models.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} Times are local to the place.`);
 }
+
+function drawFreshness() {
+  const e = state.entry, busy = !!(e.windBusy || e.alertsBusy);
+  $('fresh').hidden = !state.place;
+  $('windAt').textContent = e.data ? `Forecast updated ${fetched(e.data.at)}` : 'No forecast yet';
+  $('alertsAt').textContent = !e.alerts ? 'Warnings not checked yet' : e.alerts.covered ? `Warnings checked ${fetched(e.alerts.at)}` : '';
+  $('refresh').classList.toggle('busy', busy);
+  $('refresh').setAttribute('aria-disabled', busy);
+  $('refreshText').textContent = busy ? 'Updating' : 'Refresh';
+}
+$('refresh').onclick = () => refresh(true);
 
 for (const k in UNITS) $('unit').append(el('option', { value: k, textContent: UNITS[k].label }));
 $('unit').value = state.unit;
@@ -352,16 +421,87 @@ dial.addEventListener('keydown', e => {
 
 // ---------- place picker ----------
 const msg = t => { $('searchMsg').textContent = t; };
-function listPlaces(places) {
-  $('results').replaceChildren(...places.map(p => {
-    const b = el('button', { type: 'button' }, p.name, ...(p.detail ? [el('small', { textContent: p.detail })] : []));
-    b.onclick = () => choose(p);
-    return el('li', {}, b);
-  }));
+function placeButton(p) {
+  const b = el('button', { type: 'button', className: 'go' }, el('span', { textContent: p.name }), ...(p.detail ? [el('small', { textContent: p.detail })] : []));
+  b.onclick = () => choose(p);
+  return b;
 }
+const listResults = found => $('results').replaceChildren(...found.map(p => el('li', {}, placeButton(p))));
+
+function drawPlaces() {
+  $('saved').replaceChildren(...state.places.map(p => {
+    const go = placeButton(p), del = el('button', { type: 'button', className: 'del', textContent: 'Remove' });
+    if (samePlace(p, state.place)) go.setAttribute('aria-current', 'true');
+    del.setAttribute('aria-label', `Remove ${p.name}`);
+    const row = el('li', { className: 'saved' }, el('div', { className: 'slide' }, go, del));
+    del.onclick = () => drop(p);
+    go.onkeydown = e => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); drop(p); } };
+    swipeable(row, () => drop(p));
+    return row;
+  }));
+  $('swipeHint').hidden = !state.places.length;
+}
+
+// Drag a row sideways past a third of its width, or flick it, to remove it.
+function swipeable(row, done) {
+  const slide = row.firstChild;
+  let x0, y0, t0, dx = 0, on = false, moved = false;
+  slide.addEventListener('pointerdown', e => { if (e.button) return; x0 = e.clientX; y0 = e.clientY; t0 = e.timeStamp; dx = 0; on = true; moved = false; });
+  slide.addEventListener('pointermove', e => {
+    if (!on) return;
+    dx = e.clientX - x0;
+    if (!moved) {
+      if (Math.abs(e.clientY - y0) > 10 && Math.abs(dx) < 10) { on = false; return; }
+      if (Math.abs(dx) < 10) return;
+      moved = true; slide.setPointerCapture(e.pointerId); row.classList.add('moving');
+    }
+    row.classList.toggle('right', dx > 0);
+    slide.style.transform = `translateX(${dx}px)`;
+  });
+  const end = e => {
+    if (!on) return;
+    on = false;
+    if (!moved) return;
+    const w = row.clientWidth, fast = Math.abs(dx) > 40 && Math.abs(dx) / Math.max(1, e.timeStamp - t0) > 0.6;
+    row.classList.remove('moving');
+    if (e.type === 'pointerup' && (Math.abs(dx) > w / 3 || fast)) {
+      slide.style.transform = `translateX(${dx > 0 ? w : -w}px)`;
+      setTimeout(done, 160);
+    } else slide.style.transform = '';
+  };
+  slide.addEventListener('pointerup', end);
+  slide.addEventListener('pointercancel', end);
+  // A drag must not also count as a tap on the place.
+  slide.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+}
+
+function drop(p) {
+  const undo = removePlace(p);
+  if (!undo) return;
+  drawPlaces();
+  if (!state.places.length) expandSearch(true);
+  const b = el('button', { type: 'button', textContent: 'Undo' });
+  b.onclick = () => { undo(); drawPlaces(); $('undo').hidden = true; expandSearch(false); };
+  $('undo').replaceChildren(el('span', { textContent: `${p.name} removed` }), b);
+  $('undo').hidden = false;
+}
+
+function expandSearch(open, focus = false) {
+  $('searchPanel').hidden = !open;
+  $('searchToggle').setAttribute('aria-expanded', open);
+  $('searchToggle').hidden = !state.places.length;
+  if (!open) return;
+  $('q').value = ''; msg(''); listResults([]);
+  if (focus) $('q').focus();
+}
+$('searchToggle').onclick = () => expandSearch($('searchPanel').hidden, true);
+
 function openPicker() {
-  $('q').value = ''; msg(state.recents.length ? 'Recent places' : ''); listPlaces(state.recents);
-  $('placeDlg').showModal(); $('q').focus();
+  $('undo').hidden = true;
+  drawPlaces();
+  expandSearch(!state.places.length);
+  $('placeDlg').showModal();
+  ($('saved').querySelector('[aria-current]') || $('q')).focus();
 }
 $('place').onclick = $('emptySearch').onclick = openPicker;
 
@@ -390,7 +530,7 @@ $('searchForm').onsubmit = async e => {
       const hits = found.filter(r => want.every((w, i) => [r.admin1, r.country, r.country_code, rest[i].toUpperCase() === 'USA' ? 'usa' : ''].some(x => x?.toLowerCase().startsWith(w))));
       if (hits.length) found = hits;
     }
-    listPlaces(found.slice(0, 8).map(r => ({ name: stateCode[r.admin1] && r.country_code === 'US' ? `${r.name}, ${stateCode[r.admin1]}` : r.name, detail: [r.admin1, r.country].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude })));
+    listResults(found.slice(0, 8).map(r => ({ name: stateCode[r.admin1] && r.country_code === 'US' ? `${r.name}, ${stateCode[r.admin1]}` : r.name, detail: [r.admin1, r.country].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude })));
     msg(found.length ? '' : `No place called "${q}". Check the spelling or enter coordinates like 41.88, -87.63.`);
   } catch {
     if (id === searchId) msg('Place search could not be reached. You can still enter coordinates like 41.88, -87.63.');
@@ -406,6 +546,9 @@ function locate(say) {
     g => {
       if (state.place !== before) return; // a place was picked while waiting
       say('');
+      // GPS drifts a little each time: reuse a saved place within about 2 km instead of adding another.
+      const near = state.places.find(p => Math.hypot(p.lat - g.coords.latitude, (p.lon - g.coords.longitude) * Math.cos(p.lat * Math.PI / 180)) < 0.02);
+      if (near) return choose(near);
       choose({ lat: g.coords.latitude, lon: g.coords.longitude, name: 'My location', unnamed: true });
     },
     e => say(e.code === 1 ? 'Location access is off for this site. Turn it on in your browser settings, or search for a place.' : 'Your location could not be found. Search for a place instead.'),
@@ -422,16 +565,15 @@ for (const d of document.querySelectorAll('dialog')) d.addEventListener('click',
 });
 
 // ---------- lifecycle ----------
-let lastLoad = 0;
-const refresh = (force) => {
-  if (document.hidden || !state.place) return;
-  if (force || nowS() - lastLoad > 300) { lastLoad = nowS(); load(); } else render();
-};
+// Ticks while the app is on screen. isDue() in wind.js decides what is old enough to fetch again.
 document.addEventListener('visibilitychange', () => refresh());
-addEventListener('online', () => refresh(true));
-setInterval(() => refresh(), 60000); // re-slices rings each minute, refetches every 5
+addEventListener('pageshow', e => { if (e.persisted) refresh(); });
+addEventListener('online', () => { const e = state.entry; if (e.windFailed || e.alertsFailed) refresh(true); else refresh(); });
+addEventListener('offline', () => render());
+setInterval(() => refresh(), 30000);
 
-restore(); render(); refresh(true);
+for (const k in entries) entries[k] = { data: entries[k].data, alerts: entries[k].alerts };
+refresh(); render();
 if (!state.place) locate(emptyMsg); // first run: start from where the person is
 if ('serviceWorker' in navigator) watchForUpdates().catch(() => { /* no offline copy, app still works */ });
 

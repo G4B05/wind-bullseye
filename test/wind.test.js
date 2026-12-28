@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -82,4 +82,13 @@ test('ring labels keep off the compass letters', () => {
 test('coordinates', () => {
   assert.deepEqual(parseCoords('38.98, -76.49'), { lat: 38.98, lon: -76.49 });
   assert.equal(parseCoords('21401'), null); assert.equal(parseCoords('99, 10'), null);
+});
+
+test('refresh policy', () => {
+  const now = 1e6;
+  assert.ok(isDue('wind', undefined, 0, now));
+  assert.ok(!isDue('wind', now - 600, 0, now)); assert.ok(isDue('wind', now - 900, 0, now));
+  assert.ok(!isDue('alerts', now - 60, 0, now)); assert.ok(isDue('alerts', now - 120, 0, now));
+  assert.ok(!isDue('alerts', now - 9999, now - 30, now)); assert.ok(isDue('alerts', now - 10, now - 60, now));
+  assert.ok(isDue('wind', now + 3600, 0, now));
 });

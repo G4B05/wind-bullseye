@@ -155,3 +155,13 @@ export function quietAngle(wedges) {
   }
   return best;
 }
+
+// Refresh policy, in seconds. Warnings can appear at any moment; forecast models change about hourly.
+const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60 };
+const RETRY_AFTER = 60;
+// How old a check may be and still support the statement that no warning is in effect.
+export const ALL_CLEAR_AGE = 10 * 60;
+export function isDue(kind, fetchedAt, failedAt, now) {
+  if (failedAt) return now - failedAt >= RETRY_AFTER;
+  return !fetchedAt || now - fetchedAt >= MAX_AGE[kind] || fetchedAt > now + 60; // the last part covers a corrected clock
+}

@@ -21,13 +21,17 @@
   <label class="theme"><span class="sr">Theme</span>
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg>
     <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-  <label class="unit"><span class="sr">Wind speed unit</span><select id="unit"></select></label>
+  <label class="unit"><span class="sr">Wind speed unit</span><select id="unit"></select><svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5"/></svg></label>
   </div>
 </header>
 <main>
   <div class="status">
     <div id="update" class="update" role="status" hidden><span>A new version is ready</span><button id="updateBtn" class="primary">Update</button></div>
     <div id="alerts" aria-live="polite"></div>
+    <div id="fresh" class="fresh" hidden>
+      <p><span id="windAt"></span><span id="alertsAt"></span></p>
+      <button id="refresh" type="button"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5"/></svg><span id="refreshText">Refresh</span></button>
+    </div>
     <p id="notice" class="notice" role="status" hidden></p>
   </div>
 
@@ -80,14 +84,20 @@
 </main>
 
 <dialog id="placeDlg" aria-labelledby="placeTitle">
-  <div class="dlgHead"><h2 id="placeTitle">Choose a place</h2><button class="close" data-close>Close</button></div>
-  <form id="searchForm" role="search">
-    <label for="q">Town, zip code or coordinates</label>
-    <div class="searchRow"><input id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Chicago, IL"><button class="primary">Search</button></div>
-  </form>
-  <button id="gps" class="wide">Use my location</button>
-  <p id="searchMsg" role="status"></p>
-  <ul id="results" class="list"></ul>
+  <div class="dlgHead"><h2 id="placeTitle">Places</h2>
+    <div class="tools"><button id="searchToggle" class="icon" type="button" aria-label="Add a place" aria-expanded="false" aria-controls="searchPanel"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button><button class="close" data-close>Close</button></div></div>
+  <div id="searchPanel" class="searchPanel" hidden>
+    <form id="searchForm" role="search">
+      <label for="q">Town, zip code or coordinates</label>
+      <div class="searchRow"><input id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Chicago, IL"><button class="primary">Search</button></div>
+    </form>
+    <button id="gps" type="button" class="wide">Use my location</button>
+    <p id="searchMsg" role="status"></p>
+    <ul id="results" class="list"></ul>
+  </div>
+  <div id="undo" class="undo" role="status" hidden></div>
+  <ul id="saved" class="list"></ul>
+  <p id="swipeHint" class="quiet">Swipe a place sideways to remove it</p>
 </dialog>
 
 <dialog id="alertDlg" aria-labelledby="alertTitle">

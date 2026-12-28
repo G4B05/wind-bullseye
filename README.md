@@ -12,6 +12,10 @@ After changing any app file, run `npm run stamp`. Installed apps then show an Up
 
 Deploy by copying the folder to any HTTPS host. Installing and location access need HTTPS.
 
+## Updating
+
+While the app is on screen it rechecks warnings every 2 minutes and the forecast every 15, and retries a failure after a minute. Opening the app fetches whatever is due, and switching places always rechecks warnings. The policy is `isDue` in `wind.js`.
+
 ## Privacy
 
 On first run the app asks for the visitor's location. Places and settings stay in their browser. The chosen place, rounded to about 100 m, is sent to the two services below to get a forecast. There is no tracking.
