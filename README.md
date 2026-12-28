@@ -4,7 +4,7 @@ A static PWA showing 48 hours of wind on one dial. No build step, no API keys, n
 
 - **Angle**: where the wind blows from. A wedge is centered on the period's mean direction (the notch), and widens as direction varies. A thin full ring means no steady direction.
 - **Rings**: time from now, center outwards: 1, 2 and 3 h, then seven 6 h blocks. Change `BAND_HOURS` in `wind.js`.
-- **Color**: speed. The inner part of a wedge is the average, the outer edge the max gust, which is the highest of up to six models (`GUST_MODELS` in `app.js`). Average and direction come from the best local model. A toggle switches between a one-hue gradient and a multi-color scale.
+- **Color**: speed, in six groups of the Beaufort scale. The inner part of a wedge is the average, the outer edge the max gust, which is the highest of up to six models (`GUST_MODELS` in `app.js`). Average and direction come from the best local model. A toggle switches between a one-hue gradient and a multi-color scale.
 - **Shaded ring**: a wind alert covers some or all of that period. The alert's own gust figure is read from its text.
 
 Run it with `npm start` (http://localhost:8080). Test it with `npm test`.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, stepOf } from '../wind.js';
+import { highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -47,7 +47,10 @@ test('steady and opposing winds', () => {
 });
 test('compass and colour steps', () => {
   assert.deepEqual([0, 359, 225, 11.3].map(compass), ['N', 'N', 'SW', 'NNE']);
-  assert.deepEqual([0, 4, 11.9, 30].map(stepOf), [0, 1, 2, 5]);
+  const mph = [0, 12, 13, 24, 25, 38, 39, 54, 55, 72, 73].map(v => v / UNITS.mph.k);
+  assert.deepEqual(mph.map(v => stepOf(v, 'mph')), [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5]);
+  assert.deepEqual([0, 12, 41, 60, 80].map(v => forceName(v / UNITS.mph.k, 'mph')), ['Calm', 'Gentle breeze', 'Gale', 'Storm', 'Hurricane force']);
+  assert.deepEqual(stepEdges('kn'), [0, 11, 22, 34, 48, 64]);
 });
 test('alerts: finished ones go, most severe first', () => {
   const mk = (event, severity, onset, ends) => ({ properties: { id: event, event, severity, onset, ends, expires: '2026-12-27T00:00:00Z' } });
@@ -69,6 +72,12 @@ test('gust figure is read from alert text', () => {
 });
 test('unwrap keeps bullets and paragraphs', () => {
   assert.equal(unwrap('* WHAT...West winds\n25 mph.\n\n* WHERE...Bay\narea.'), '* WHAT...West winds 25 mph.\n\n* WHERE...Bay area.');
+});
+test('ring labels keep off the compass letters', () => {
+  for (let mid = 0; mid < 360; mid += 7) {
+    const off = quietAngle([{ mid, width: 60 }, { mid: mid + 90, width: 26 }]) % 45;
+    assert.ok(off >= 15 && off <= 30);
+  }
 });
 test('coordinates', () => {
   assert.deepEqual(parseCoords('38.98, -76.49'), { lat: 38.98, lon: -76.49 });

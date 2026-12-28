@@ -4,10 +4,6 @@ export const HOUR = 3600;
 // Width in hours of each ring, centre outwards. Totals 48. Fine detail first, then 6 h blocks.
 export const BAND_HOURS = [1, 2, 3, 6, 6, 6, 6, 6, 6, 6];
 
-// Lower bound (m/s) of each colour step above the first.
-export const SPEED_STEPS = [4, 8, 12, 17, 24];
-export const stepOf = v => SPEED_STEPS.filter(t => v >= t).length;
-
 export const UNITS = {
   mph: { label: 'mph', k: 2.236936 },
   kmh: { label: 'km/h', k: 3.6 },
@@ -15,6 +11,27 @@ export const UNITS = {
   ms: { label: 'm/s', k: 1 },
 };
 export const conv = (v, unit) => Math.round(v * UNITS[unit].k);
+
+// Beaufort scale: lowest whole number of each force from 1 to 12, in each unit.
+const BEAUFORT = {
+  mph: [1, 4, 8, 13, 19, 25, 32, 39, 47, 55, 64, 73],
+  kmh: [2, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118],
+  kn: [1, 4, 7, 11, 17, 22, 28, 34, 41, 48, 56, 64],
+  ms: [1, 2, 3, 6, 8, 11, 14, 17, 21, 25, 29, 33],
+};
+const FORCE_NAMES = ['Calm', 'Light air', 'Light breeze', 'Gentle breeze', 'Moderate breeze', 'Fresh breeze', 'Strong breeze',
+  'Near gale', 'Gale', 'Strong gale', 'Storm', 'Violent storm', 'Hurricane force'];
+
+// The six colors: first Beaufort force of each, and what the group is called.
+const STEP_FORCES = [0, 4, 6, 8, 10, 12];
+export const STEP_NAMES = ['Calm to gentle breeze', 'Moderate to fresh breeze', 'Strong breeze to near gale',
+  'Gale to strong gale', 'Storm to violent storm', 'Hurricane force'];
+export const stepEdges = unit => STEP_FORCES.map(f => (f ? BEAUFORT[unit][f - 1] : 0));
+
+// Classified by the rounded number on screen, so color, name and number always agree.
+export const forceOf = (v, unit) => BEAUFORT[unit].filter(t => conv(v, unit) >= t).length;
+export const forceName = (v, unit) => FORCE_NAMES[forceOf(v, unit)];
+export const stepOf = (v, unit) => STEP_FORCES.filter(f => forceOf(v, unit) >= f).length - 1;
 
 const NAMES = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compass = d => NAMES[Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
@@ -126,14 +143,14 @@ export function parseCoords(q) {
 
 // Centre of the widest arc no wedge covers, so ring labels stay clear of the data.
 export function quietAngle(wedges) {
-  let best = 45, score = -Infinity;
+  let best = 20, score = -Infinity;
   for (let a = 5; a < 365; a += 5) {
+    if (a % 45 < 15 || a % 45 > 30) continue; // keep off the compass letters
     let s = 0;
     for (const w of wedges) {
       const d = Math.abs(((a - w.mid + 540) % 360) - 180) - w.width / 2;
       s += Math.min(d, 40) - (d < 12 ? 200 : 0);
     }
-    if (a % 90 < 12 || a % 90 > 78) s -= 30;
     if (s > score) { score = s; best = a % 360; }
   }
   return best;

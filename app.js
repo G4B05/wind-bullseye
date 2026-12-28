@@ -1,4 +1,4 @@
-import { highestGusts, UNITS, SPEED_STEPS, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -164,13 +164,13 @@ function drawDial() {
   state.bands.forEach((b, i) => {
     const r0 = rAt(i) + 1, r1 = rAt(i + 1) - 1, cut = r0 + (r1 - r0) * 0.6;
     if (b.variable) { // no steady direction: thin full rings, so they do not outweigh real wind
-      const thin = (r, v) => d.append(svg('circle', { cx: C, cy: C, r, class: `thin t${stepOf(v)}` }));
+      const thin = (r, v) => d.append(svg('circle', { cx: C, cy: C, r, class: `thin t${stepOf(v, state.unit)}` }));
       thin(r0 + 4, b.avg); thin(r1 - 2.5, b.gust);
       return;
     }
     const { mid, width } = wedges[i], a0 = mid - width / 2;
-    d.append(svg('path', { d: sector(r0, cut - .5, a0, width), class: `w s${stepOf(b.avg)}` }));
-    d.append(svg('path', { d: sector(cut + .5, r1, a0, width), class: `w s${stepOf(b.gust)}` }));
+    d.append(svg('path', { d: sector(r0, cut - .5, a0, width), class: `w s${stepOf(b.avg, state.unit)}` }));
+    d.append(svg('path', { d: sector(cut + .5, r1, a0, width), class: `w s${stepOf(b.gust, state.unit)}` }));
     const [x1, y1] = pt(r0, mid), [x2, y2] = pt(cut - .5, mid);
     d.append(svg('line', { x1, y1, x2, y2, class: 'mean' }));
   });
@@ -212,7 +212,11 @@ function drawKey() {
   s.replaceChildren(mini(34, 47, 's1'), mini(48.5, 58, 's4'));
   const worst = state.live.find(isWind);
   if (worst) $('tintSample').setAttribute('class', 'tintFill ' + level(worst.severity));
-  const edges = [0, ...SPEED_STEPS].map(sp);
+  const edges = stepEdges(state.unit);
+  $('forces').replaceChildren(...edges.map((e, i) => {
+    const sw = svg('svg', { width: 14, height: 14, 'aria-hidden': 'true' }); sw.append(svg('rect', { width: 14, height: 14, rx: 3, class: 'w s' + i }));
+    return el('li', {}, sw, el('span', { className: 'range', textContent: i === 5 ? `${e}+` : `${e}–${edges[i + 1] - 1}` }), STEP_NAMES[i]);
+  }));
   $('scale').replaceChildren(...edges.map((e, i) => {
     const sw = svg('svg', { 'aria-hidden': 'true' }); sw.append(svg('rect', { width: '100%', height: '100%', class: 's' + i }));
     return el('div', {}, sw, i === 5 ? `${e}+` : i ? String(e) : `0 ${unitLabel()}`);
@@ -227,6 +231,7 @@ function select(i) {
   $('when').textContent = span(b.start, b.end);
   const fig = (id, v, u) => $(id).replaceChildren(String(v), ...(u ? [el('small', { textContent: u })] : []));
   fig('avg', sp(b.avg), unitLabel()); fig('gust', sp(b.gust), unitLabel());
+  $('avgName').textContent = forceName(b.avg, state.unit); $('gustName').textContent = forceName(b.gust, state.unit);
   fig('dir', from(b), b.variable ? '' : `${Math.round(b.mean) % 360}°`);
   const on = alertsDuring(state.live, b.start, b.end);
   const notes = [...new Set(on.map(a => a.event + (a.gust ? `: gusts up to ${sp(a.gust)} ${unitLabel()} possible in the alert area` : ' in effect')))];
@@ -235,11 +240,11 @@ function select(i) {
   [...$('rows').children].forEach((r, k) => { r.classList.toggle('on', k === i); r.querySelector('button').setAttribute('aria-pressed', k === i); });
   const d = $('dial');
   d.setAttribute('aria-valuemin', 1); d.setAttribute('aria-valuemax', state.bands.length); d.setAttribute('aria-valuenow', i + 1);
-  d.setAttribute('aria-valuetext', `${span(b.start, b.end)}, from ${from(b)}, average ${sp(b.avg)}, gusts to ${sp(b.gust)} ${unitLabel()}`);
+  d.setAttribute('aria-valuetext', `${span(b.start, b.end)}, from ${from(b)}, average ${sp(b.avg)} ${unitLabel()}, ${forceName(b.avg, state.unit)}, gusts to ${sp(b.gust)}, ${forceName(b.gust, state.unit)}`);
 }
 
 function drawRows() {
-  const swatch = v => { const s = svg('svg', { 'aria-hidden': 'true' }); s.append(svg('rect', { width: 10, height: 10, rx: 2, class: 'w s' + stepOf(v) })); return el('span', { className: 'sw' }, s); };
+  const swatch = v => { const s = svg('svg', { 'aria-hidden': 'true' }); s.append(svg('rect', { width: 10, height: 10, rx: 2, class: 'w s' + stepOf(v, state.unit) })); return el('span', { className: 'sw' }, s); };
   $('rows').replaceChildren(...state.bands.map((b, i) => {
     const tr = el('tr', {},
       el('td', {}, el('button', { type: 'button', textContent: span(b.start, b.end) })),
