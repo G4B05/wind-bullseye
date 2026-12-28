@@ -142,7 +142,9 @@ a{color:var(--accent)}
 .feedback{margin-top:28px;padding-top:20px;border-top:1px solid var(--ring)}
 .feedback h2{font-size:1rem;margin-bottom:4px}
 .feedbackLinks{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 8px}
-.feedbackLinks a{display:flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);text-decoration:none}
+.feedbackLinks a{display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 22px;border-radius:8px;background:var(--accent);color:var(--onAccent);font-weight:700;text-decoration:none}
+.feedbackLinks svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+@media (max-width:480px){.feedbackLinks a{flex:1}}
 
 dialog{border:0;border-radius:12px;background:var(--bg);color:var(--ink);width:min(640px,calc(100vw - 24px));max-height:88dvh;padding:0 20px 20px;overscroll-behavior:contain}
 /* Pinned to the top: a centered dialog moves when the keyboard or the results change its height. */
