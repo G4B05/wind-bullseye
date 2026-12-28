@@ -17,7 +17,6 @@ const store = {
 const region = (navigator.language.split('-')[1] || '').toUpperCase();
 const state = {
   place: store.get('place', null), places: store.get('recents', []),
-  palette: store.get('palette', 'gradient'),
   unit: store.get('unit', region === 'US' || region === 'GB' ? 'mph' : 'kmh'),
   bands: [], live: [], sel: 0,
   // Everything about the open place lives in its own entry, so places can never mix.
@@ -438,13 +437,6 @@ $('unit').onchange = e => { state.unit = e.target.value; store.set('unit', state
 
 $('theme').value = windTheme.get();
 $('theme').onchange = e => { windTheme.set(e.target.value); store.set('theme', e.target.value); };
-
-const applyPalette = () => { document.documentElement.dataset.palette = state.palette; };
-for (const r of document.getElementsByName('palette')) {
-  r.checked = r.value === state.palette;
-  r.onchange = () => { state.palette = r.value; store.set('palette', r.value); applyPalette(); };
-}
-applyPalette();
 
 const dial = $('dial');
 function pick(e) {
