@@ -276,20 +276,21 @@ function drawDial() {
   }
 }
 
-// "Up 6 mph since yesterday", or nothing when the change is small or unknown.
-function changeText(b) {
+// A badge like "↑ Gusts up 6 mph since yesterday", or nothing when the change is small or unknown.
+function changeBadge(b) {
   const t = state.entry.trend;
-  if (!t || nowS() - t.at > 6 * 3600) return '';
+  if (!t || nowS() - t.at > 6 * 3600) return [];
   const c = gustChange(t, b);
-  if (c === null || Math.abs(c) < NOTABLE_CHANGE) return '';
-  return `${c > 0 ? 'up' : 'down'} ${sp(Math.abs(c))} ${unitLabel()} since yesterday`;
+  if (c === null || Math.abs(c) < NOTABLE_CHANGE) return [];
+  const up = c > 0, arrow = svg('svg', { width: 14, height: 14, viewBox: '0 0 14 14', 'aria-hidden': 'true' });
+  arrow.append(svg('path', { d: up ? 'M7 12.5V2M2.5 6.5 7 2l4.5 4.5' : 'M7 1.5V12M2.5 7.5 7 12l4.5-4.5' }));
+  return [el('span', { className: 'change' + (up ? ' up' : '') }, arrow, `Gusts ${up ? 'up' : 'down'} ${sp(Math.abs(c))} ${unitLabel()} since yesterday`)];
 }
 
 function drawPeak() {
   const peak = state.bands.reduce((m, b, i) => (b.gust > state.bands[m].gust ? i : m), 0), b = state.bands[peak];
   $('peak').replaceChildren('Peak gust ', el('b', { textContent: `${sp(b.gust)} ${unitLabel()}` }), `, ${span(b.start, b.end)}`);
-  const change = changeText(b);
-  if (change) $('peak').append(el('span', { className: 'change', textContent: `${change[0] === 'u' ? '↑ Up' : '↓ Down'}${change.slice(change.indexOf(' '))}` }));
+  $('peak').append(...changeBadge(b));
   $('peak').onclick = () => select(peak);
 }
 
@@ -326,10 +327,9 @@ function select(i) {
   fig('dir', from(b), b.variable ? '' : `${Math.round(b.mean) % 360}°`);
   const on = alertsDuring(state.live, b.start, b.end);
   const notes = [...new Set(on.map(a => a.event + (a.gust ? `: gusts up to ${sp(a.gust)} ${unitLabel()} possible in the alert area` : ' in effect')))];
-  if (sp(b.gust) > sp(b.localGust)) notes.unshift(`Highest of ${state.data.models} models. The local model alone says ${sp(b.localGust)} ${unitLabel()}`);
-  const change = changeText(b);
-  if (change) notes.unshift(`Gusts ${change}`);
-  $('during').textContent = notes.join('. ');
+  if (state.data.models > 1 && sp(b.gust) > sp(b.localGust)) notes.unshift(`Highest of ${state.data.models} models, the local one says ${sp(b.localGust)} ${unitLabel()}`);
+  $('change').replaceChildren(...changeBadge(b));
+  $('during').replaceChildren(...notes.map(n => el('span', { textContent: n })));
   [...$('rows').children].forEach((r, k) => { r.classList.toggle('on', k === i); r.querySelector('button').setAttribute('aria-pressed', k === i); });
   const d = $('dial');
   d.setAttribute('aria-valuemin', 1); d.setAttribute('aria-valuemax', state.bands.length); d.setAttribute('aria-valuenow', i + 1);

@@ -119,7 +119,12 @@ main{max-width:1040px;margin:auto;padding:0 16px 32px}
 .forces svg{flex:none;margin-right:10px}
 .forces .range{width:5.5em;flex:none}
 .peak{display:block;margin:0 auto 4px;border:0;background:none;color:var(--ink);text-align:center}
-.change{display:block;font-size:.9375rem;margin-top:2px}
+.change{display:flex;align-items:center;gap:8px;width:fit-content;padding:5px 12px;border-radius:8px;border:1.5px solid var(--ink);font-weight:700}
+.change.up{background:var(--ink);color:var(--bg)}
+.change svg{flex:none;fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round}
+.peak .change{margin:6px auto 4px}
+#change .change{margin-top:10px}
+.during span{display:block}
 .periods h2{font-size:1rem;margin-bottom:4px}
 table{width:100%;border-collapse:collapse}
 th{font-weight:400;font-size:.875rem;color:var(--mute);text-align:left;padding:6px 8px}
