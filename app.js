@@ -86,7 +86,7 @@ async function load(p, kind) {
     if (wind) {
       // Other models missing this time: keep their last gusts rather than let the peak drop, and retry soon.
       const old = e.data?.hourly;
-      if (got.partial && old?.gust_high && e.data.models > 1) {
+      if (got.partial && old?.gust_high) {
         got.hourly.gust_high = highestGusts(got.hourly, { time: old.time, wind_gusts_10m: old.gust_high }).values;
         got.models = e.data.models;
       }
