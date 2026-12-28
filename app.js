@@ -495,6 +495,15 @@ function drawFreshness() {
 }
 $('refresh').onclick = () => refresh(true);
 
+// Home screen steps: only for the reader's own phone when it is known, and none in the installed app.
+{
+  const ua = navigator.userAgent, android = /Android/.test(ua);
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // iPads call themselves Macs
+  $('install').hidden = !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  $('stepsIos').hidden = android;
+  $('stepsAndroid').hidden = ios;
+}
+
 for (const k in UNITS) $('unit').append(el('option', { value: k, textContent: UNITS[k].label }));
 $('unit').value = state.unit;
 $('unit').onchange = e => { state.unit = e.target.value; store.set('unit', state.unit); render(); };
