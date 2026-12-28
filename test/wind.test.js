@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -105,4 +105,42 @@ test('gust change compares each hour with a forecast from about a day ago', () =
   assert.equal(gustChange(t, band(36, 12)), 0);
   assert.equal(gustChange(t, band(44, 12)), null); // mostly past the end of the data
   assert.equal(gustChange(undefined, band(0, 3)), null);
+});
+
+const year = dirs => ({ time: dirs.map((_, i) => i * 6 * HOUR), wind_gusts_10m: dirs.map(d => (d == null ? 5 : 15)), wind_direction_10m: dirs.map(d => d ?? 90) });
+const mix = (...parts) => parts.flatMap(([d, n]) => Array.from({ length: n }, (_, i) => (d == null ? null : (d + (i % 3) * 8 - 8 + 360) % 360)));
+
+test('usual directions cover the same season in past years', () => {
+  const w = pastWindows(Date.UTC(2026, 11, 28) / 1000);
+  assert.equal(w.length, 10);
+  assert.deepEqual(w[0], ['2025-11-28', '2026-01-27']);
+  assert.equal(pastWindows(Date.UTC(2028, 1, 29) / 1000)[0].length, 2);
+});
+
+test('usual directions find one or two arcs, across north too', () => {
+  const two = usualDirections([year(mix([115, 100], [205, 60], [330, 5], [null, 300]))]);
+  assert.equal(two.arcs.length, 2);
+  assert.ok(two.share > .8 && !isUnusual(two, 115) && !isUnusual(two, 205) && isUnusual(two, 330) && isUnusual(two, 160));
+  assert.match(arcName(two.arcs[0]), /ESE/);
+  const north = usualDirections([year(mix([0, 200]))]);
+  assert.equal(north.arcs.length, 1);
+  assert.ok(!isUnusual(north, 355) && !isUnusual(north, 5) && isUnusual(north, 180));
+});
+
+test('no usual direction without enough strong wind, or when it comes from everywhere', () => {
+  assert.equal(usualDirections([year(mix([115, 40]))]).arcs.length, 0);
+  assert.equal(usualDirections([year(Array.from({ length: 720 }, (_, i) => i % 360))]).arcs.length, 0);
+  assert.equal(isUnusual({ arcs: [] }, 90), false);
+});
+
+test('model gusts are kept per ring, and disagreement is named', () => {
+  const h = series(60, () => [5, 8, 90]), n = h.time.length;
+  h.gust_models = [Array(n).fill(9), h.time.map((_, i) => (i === 0 ? 40 : 12)), h.time.map((_, i) => (i === 2 ? null : 20))];
+  const b = buildBands(h, T0);
+  assert.deepEqual(b[0].models, [9, 12]); // first stamp belongs to the hour before; a gap drops the model
+  assert.deepEqual(b[1].models, [9, 12, 20]);
+  assert.equal(agreement([10, 12, 13, 18]), 'lone');
+  assert.equal(agreement([10, 12, 13]), 'close');
+  assert.equal(agreement([10, 14, 17]), 'wide');
+  assert.equal(agreement([10, 18]), null);
 });

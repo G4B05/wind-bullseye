@@ -73,7 +73,7 @@ main{max-width:1040px;margin:auto;padding:0 16px 32px}
 .forecast{display:grid;gap:16px;margin-top:8px}
 .forecast.busy{opacity:.45}
 .dialBox{margin:0 -12px}
-#dial{display:block;width:100%;max-width:600px;margin:auto;touch-action:pan-y;cursor:pointer;user-select:none;-webkit-user-select:none;border-radius:50%}
+#dial{display:block;width:100%;max-width:600px;margin:auto;touch-action:pan-y;cursor:pointer;user-select:none;-webkit-user-select:none;border-radius:50%;overflow:visible}
 #dial text{font-family:inherit;fill:var(--ink)}
 .ring{fill:none;stroke:var(--ink);stroke-opacity:.38;stroke-width:1}
 .spoke{stroke:var(--ink);stroke-opacity:.14;stroke-width:1}
@@ -116,6 +116,13 @@ main{max-width:1040px;margin:auto;padding:0 16px 32px}
 .peak .change{margin:6px auto 4px}
 #change .change{margin-top:10px}
 .during span{display:block}
+.usual{fill:var(--ink);fill-opacity:.82}
+#dial .usualText{fill:var(--bg)}
+.dots{position:relative;height:15px}
+.dots i{position:absolute;bottom:3px;width:10px;height:10px;margin-left:-6.5px;border-radius:50%;background:var(--ink);border:1.5px solid var(--bg);box-sizing:content-box}
+.dotSample{fill:var(--ink)}
+.insights p{margin:10px 0 0;line-height:1.4}
+.insights b{display:block}
 .periods h2{font-size:1rem;margin-bottom:4px}
 table{width:100%;border-collapse:collapse}
 th{font-weight:400;font-size:.875rem;color:var(--mute);text-align:left;padding:6px 8px}

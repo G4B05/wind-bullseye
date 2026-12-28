@@ -60,12 +60,67 @@ export function highestGusts(main, others) {
   const index = new Map(others.time.map((t, i) => [t, i]));
   return {
     models: series.length,
+    series: series.map(s => main.time.map(t => s[index.get(t)] ?? null)), // each model on the main time axis
     values: main.time.map((t, i) => {
       const j = index.get(t), all = [main.wind_gusts_10m[i], ...(j === undefined ? [] : series.map(s => s[j]))].filter(x => x != null);
       return all.length ? Math.max(...all) : null;
     }),
   };
 }
+
+// ---------- usual direction of strong wind ----------
+// Gusts from here on count as strong: 25 mph once rounded.
+export const STRONG = 11;
+const turn = (a, b) => Math.abs(((a - b + 540) % 360) - 180); // smallest angle between two directions
+
+// The same 61 days around today's date in each of the past ten years, as [first, last] dates.
+export function pastWindows(now, years = 10) {
+  const date = d => d.toISOString().slice(0, 10);
+  return Array.from({ length: years }, (_, i) => [-30, 30].map(days => {
+    const d = new Date(now * 1000); d.setUTCFullYear(d.getUTCFullYear() - i - 1); d.setUTCDate(d.getUTCDate() + days);
+    return date(d);
+  }));
+}
+
+// Directions most strong wind comes from: { arcs: [{ from, width }], share, hist }, with an empty list
+// of arcs when there is too little strong wind to tell, or when it comes from everywhere.
+export function usualDirections(windows) {
+  const hist = Array(36).fill(0), days = new Set();
+  let n = 0;
+  for (const h of windows) h.time.forEach((t, i) => {
+    const g = h.wind_gusts_10m[i], a = h.wind_direction_10m[i];
+    if (g == null || a == null || g < STRONG) return;
+    hist[Math.floor(a / 10) % 36]++; n++; days.add(Math.floor(t / 86400));
+  });
+  const none = { arcs: [], share: 0, hist, n };
+  if (n < 60 || days.size < 10) return none;
+  // Take the most common 10 degree steps, lightly smoothed, until they hold 80 percent of the hours.
+  const smooth = hist.map((v, i) => hist[(i + 35) % 36] + 2 * v + hist[(i + 1) % 36]);
+  const on = Array(36).fill(false);
+  let held = 0;
+  for (const i of smooth.map((_, i) => i).sort((a, b) => smooth[b] - smooth[a])) {
+    if (held >= 0.8 * n) break;
+    on[i] = true; held += hist[i];
+  }
+  // Close gaps of up to 20 degrees, then drop slivers.
+  const closed = on.map((v, i) => v || (on[(i + 35) % 36] && (on[(i + 1) % 36] || on[(i + 2) % 36])) || (on[(i + 1) % 36] && on[(i + 34) % 36]));
+  if (closed.every(Boolean)) return none;
+  const arcs = [];
+  closed.forEach((v, i) => {
+    if (!v || closed[(i + 35) % 36]) return;
+    let w = 1; while (closed[(i + w) % 36]) w++;
+    let hours = 0; for (let k = 0; k < w; k++) hours += hist[(i + k) % 36];
+    if (w >= 2 && hours >= 0.1 * n) arcs.push({ from: i * 10, width: w * 10, hours });
+  });
+  if (!arcs.length || arcs.reduce((s, a) => s + a.width, 0) > 140) return none; // wider than that says little
+  arcs.sort((a, b) => b.hours - a.hours);
+  return { arcs: arcs.map(({ from, width }) => ({ from, width })), share: arcs.reduce((s, a) => s + a.hours, 0) / n, hist, n };
+}
+
+// Clearly outside every usual arc, with some slack because neither side is exact to the degree.
+export const isUnusual = (usual, dir) => usual.arcs.length > 0 && usual.arcs.every(a => turn(dir, a.from + a.width / 2) > a.width / 2 + 15);
+
+export const arcName = a => [...new Set([compass(a.from + 5), compass(a.from + a.width - 5)])].join(' to ');
 
 // The archive's "previous day N" is the forecast made at least N days before each HOUR, not N days
 // before today: for hours over a day ahead, day 1 is simply the latest forecast. Going further back
@@ -118,13 +173,25 @@ export function buildBands(hourly, now) {
     // Each hourly gust is the maximum over the hour BEFORE its timestamp, so skip the first.
     const gust = Math.max(avg, ...samples.slice(1).map(s => s.gust));
     const localGust = Math.max(avg, ...samples.slice(1).map(s => s.local ?? 0));
+    // Each model's own max gust; a model with missing hours could look too calm, so it is left out.
+    const from = start + offset * HOUR;
+    const models = (hourly.gust_models || []).map(s => Array.from({ length: hours }, (_, h) => s[index.get(from + (h + 1) * HOUR)]))
+      .filter(v => v.every(x => x != null)).map(v => Math.max(...v)).sort((a, b) => a - b);
     bands.push({
       offset, hours, start: start + offset * HOUR, end: start + (offset + hours) * HOUR,
-      avg, gust, localGust, ...directionStats(samples),
+      avg, gust, localGust, models, ...directionStats(samples),
     });
     offset += hours;
   }
   return bands;
+}
+
+// Do the models agree on a ring's max gust? 'lone' = one stands far above the rest, 'wide' = spread out.
+export function agreement(models) {
+  if (models.length < 3) return null;
+  const top = models.at(-1), next = models.at(-2);
+  if (top - next >= 3.5) return 'lone';
+  return top - models[0] >= 6.7 ? 'wide' : 'close';
 }
 
 const RANK = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
@@ -188,11 +255,11 @@ export function quietAngle(wedges) {
 }
 
 // Refresh policy, in seconds. Warnings can appear at any moment; forecast models change about hourly.
-const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600 };
-const RETRY_AFTER = 60;
+const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400 };
+const RETRY_AFTER = 60, RETRY_USUAL = 3600; // the history is optional and heavier to load
 // How old a check may be and still support the statement that no warning is in effect.
 export const ALL_CLEAR_AGE = 10 * 60;
 export function isDue(kind, fetchedAt, failedAt, now) {
-  if (failedAt) return now - failedAt >= RETRY_AFTER;
+  if (failedAt) return now - failedAt >= (kind === 'usual' ? RETRY_USUAL : RETRY_AFTER);
   return !fetchedAt || now - fetchedAt >= MAX_AGE[kind] || fetchedAt > now + 60; // the last part covers a corrected clock
 }

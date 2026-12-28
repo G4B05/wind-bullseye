@@ -47,6 +47,7 @@
       <svg id="dial" viewBox="0 0 420 420" tabindex="0" role="slider" aria-label="Forecast period" aria-orientation="horizontal"></svg>
       <button type="button" id="peak" class="peak"></button>
       <div class="legend">
+        <div class="dots" id="dots" aria-hidden="true" hidden></div>
         <div class="scale" id="scale"></div>
       </div>
     </section>
@@ -58,6 +59,7 @@
         <p><span class="k">From</span><span class="v" id="dir"></span></p>
       </div>
       <p id="change"></p>
+      <div class="insights" id="insights"></div>
       <p class="during" id="during"></p>
     </section>
     <section class="key" aria-labelledby="keyTitle">
@@ -69,6 +71,10 @@
         <p><b>Thin full ring</b> means no steady direction.</p></div>
       <div class="sample" id="tintKey"><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true"><rect x="8" y="5" width="48" height="24" rx="4" id="tintSample" class="tintFill"/></svg>
         <p><b>Shaded ring</b> means a wind alert covers some or all of that period. The gust in the alert is the worst case for its whole area, so it can be higher than here.</p></div>
+      <div class="sample" id="usualKey" hidden><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true"><path d="M8 11Q32 27 56 11L60 20Q32 38 4 20Z" class="usual"/></svg>
+        <p><b>Band outside the rim</b> marks where strong wind usually comes from here at this time of year, based on the past ten years.</p></div>
+      <div class="sample" id="dotsKey" hidden><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true" class="dotSample"><circle cx="14" cy="17" r="5"/><circle cx="25" cy="17" r="5"/><circle cx="50" cy="17" r="5"/></svg>
+        <p><b>Dots above the scale</b> are the max gusts from each weather model for the selected period. Dots close together mean the models agree.</p></div>
       <p><b>Colors</b> follow the Beaufort wind scale. It is defined for average wind, so for gusts it is only a guide.</p>
       <ul id="forces" class="forces"></ul>
     </section>

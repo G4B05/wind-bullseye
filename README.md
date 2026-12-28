@@ -13,6 +13,8 @@ After changing any app file, run `npm run stamp`. Installed apps then show an Up
 Deploy by copying the folder to any HTTPS host. Installing and location access need HTTPS.
 
 - **Since yesterday**: a change of 5 mph or more in max gust is noted, comparing the same hours and models with forecasts made about a day ago. ECMWF is not in that archive, so it is left out of the comparison.
+- **Band outside the rim**: where strong wind (gusts of 25 mph or more) usually comes from, using the 61 days around today's date in the past ten years at that spot. There can be more than one band, or none if strong wind is rare or comes from everywhere. Shown only when such gusts are forecast.
+- **Dots above the scale**: each model's max gust for the selected period, also only when strong gusts are forecast.
 
 ## Updating
 
