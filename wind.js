@@ -67,6 +67,37 @@ export function highestGusts(main, others) {
   };
 }
 
+// The archive's "previous day N" is the forecast made at least N days before each HOUR, not N days
+// before today: for hours over a day ahead, day 1 is simply the latest forecast. Going further back
+// for later hours keeps every comparison with a forecast made 12 to 36 hours ago.
+export const archiveDay = leadHours => (leadHours <= 12 ? 1 : leadHours <= 36 ? 2 : 3);
+
+// Highest gust per hour, now and about a day ago, counting only models that have both.
+export function pairGusts(h, now) {
+  const models = Object.keys(h).filter(k => k.startsWith('wind_gusts_10m_previous_day1')).map(k => k.slice('wind_gusts_10m_previous_day1'.length));
+  const out = { time: [], now: [], before: [] };
+  h.time.forEach((t, i) => {
+    const lead = (t - now) / HOUR;
+    if (lead < -1 || lead > 72) return;
+    const pairs = models.map(m => [h['wind_gusts_10m' + m]?.[i], h[`wind_gusts_10m_previous_day${archiveDay(lead)}${m}`]?.[i]])
+      .filter(([a, b]) => a != null && b != null);
+    if (!pairs.length) return;
+    out.time.push(t);
+    out.now.push(Math.max(...pairs.map(p => p[0])));
+    out.before.push(Math.max(...pairs.map(p => p[1])));
+  });
+  return out;
+}
+
+// Change in a ring's max gust in m/s, or null when too few hours can be compared.
+export function gustChange(trend, band) {
+  const at = (trend?.time || []).map((t, i) => i).filter(i => trend.time[i] > band.start && trend.time[i] <= band.end);
+  if (at.length < band.hours * 0.75) return null;
+  return Math.max(...at.map(i => trend.now[i])) - Math.max(...at.map(i => trend.before[i]));
+}
+// Smaller changes are ordinary forecast noise and stay unmentioned: 5 mph.
+export const NOTABLE_CHANGE = 2.2;
+
 // Turn hourly arrays into rings starting at the current hour. Rings the data cannot fill are dropped.
 export function buildBands(hourly, now) {
   const start = Math.floor(now / HOUR) * HOUR;
@@ -157,7 +188,7 @@ export function quietAngle(wedges) {
 }
 
 // Refresh policy, in seconds. Warnings can appear at any moment; forecast models change about hourly.
-const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60 };
+const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600 };
 const RETRY_AFTER = 60;
 // How old a check may be and still support the statement that no warning is in effect.
 export const ALL_CLEAR_AGE = 10 * 60;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -91,4 +91,18 @@ test('refresh policy', () => {
   assert.ok(!isDue('alerts', now - 60, 0, now)); assert.ok(isDue('alerts', now - 120, 0, now));
   assert.ok(!isDue('alerts', now - 9999, now - 30, now)); assert.ok(isDue('alerts', now - 10, now - 60, now));
   assert.ok(isDue('wind', now + 3600, 0, now));
+});
+
+test('gust change compares each hour with a forecast from about a day ago', () => {
+  assert.deepEqual([1, 12, 13, 36, 37, 48].map(archiveDay), [1, 1, 2, 2, 3, 3]);
+  const time = Array.from({ length: 49 }, (_, i) => T0 + i * HOUR), all = v => time.map(() => v);
+  const h = { time,
+    wind_gusts_10m_a: all(15), wind_gusts_10m_previous_day1_a: all(12), wind_gusts_10m_previous_day2_a: all(20), wind_gusts_10m_previous_day3_a: all(15),
+    wind_gusts_10m_b: all(30), wind_gusts_10m_previous_day1_b: all(null), wind_gusts_10m_previous_day2_b: all(null), wind_gusts_10m_previous_day3_b: all(null) };
+  const t = pairGusts(h, T0), band = (from, hours) => ({ start: T0 + from * HOUR, end: T0 + (from + hours) * HOUR, hours });
+  assert.equal(gustChange(t, band(0, 12)), 3); // model b has no past, so its 30 must not count
+  assert.equal(gustChange(t, band(12, 12)), -5);
+  assert.equal(gustChange(t, band(36, 12)), 0);
+  assert.equal(gustChange(t, band(44, 12)), null); // mostly past the end of the data
+  assert.equal(gustChange(undefined, band(0, 3)), null);
 });

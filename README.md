@@ -12,6 +12,8 @@ After changing any app file, run `npm run stamp`. Installed apps then show an Up
 
 Deploy by copying the folder to any HTTPS host. Installing and location access need HTTPS.
 
+- **Since yesterday**: a change of 5 mph or more in max gust is noted, comparing the same hours and models with forecasts made about a day ago. ECMWF is not in that archive, so it is left out of the comparison.
+
 ## Updating
 
 While the app is on screen it rechecks warnings every 2 minutes and the forecast every 15, and retries a failure after a minute. Opening the app fetches whatever is due, and switching places always rechecks warnings. The policy is `isDue` in `wind.js`.

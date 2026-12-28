@@ -1,4 +1,4 @@
-import { BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -35,7 +35,7 @@ const entries = store.get('cache', {});
 const entryOf = p => (entries[keyOf(p)] ??= {});
 function saveEntries() {
   const keep = new Set([state.place, ...state.places].filter(Boolean).map(keyOf)), out = {};
-  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts };
+  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend };
   store.set('cache', out);
 }
 if (state.place && !state.places.some(p => samePlace(p, state.place))) state.places.push(state.place);
@@ -64,6 +64,14 @@ async function fetchWind(p) {
   return { hourly: d.hourly, current: d.current, tz: d.timezone, at: nowS(), models: high?.models || 1, partial: !g };
 }
 
+// The archive holds no ECMWF gusts, so that model is left out on both sides of the comparison.
+const TREND_MODELS = 'best_match,ncep_nbm_conus,gfs_global,gem_seamless,icon_seamless';
+async function fetchTrend(p) {
+  const v = ['', '_previous_day1', '_previous_day2', '_previous_day3'].map(d => 'wind_gusts_10m' + d).join();
+  const d = await getJSON(`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&hourly=${v}&models=${TREND_MODELS}&wind_speed_unit=ms&timezone=auto&timeformat=unixtime&forecast_days=4`);
+  return { ...pairGusts(d.hourly, nowS()), at: nowS() };
+}
+
 async function fetchAlerts(p) {
   try {
     const list = parseAlerts(await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat},${p.lon}`));
@@ -77,12 +85,12 @@ async function fetchAlerts(p) {
 // Wind and warnings load separately: a slow forecast must never hold back a warning.
 // A reply is filed under the place it was requested for, even if another place is open by then.
 async function load(p, kind) {
-  const e = entryOf(p), wind = kind === 'wind', busy = kind + 'Busy', failed = kind + 'Failed';
+  const e = entryOf(p), wind = kind === 'wind', trend = kind === 'trend', busy = kind + 'Busy', failed = kind + 'Failed';
   if (e[busy]) return;
   e[busy] = true;
   if (samePlace(p, state.place)) render();
   try {
-    const got = await (wind ? fetchWind(p) : fetchAlerts(p));
+    const got = await (wind ? fetchWind(p) : trend ? fetchTrend(p) : fetchAlerts(p));
     if (wind) {
       // Other models missing this time: keep their last gusts rather than let the peak drop, and retry soon.
       const old = e.data?.hourly;
@@ -92,7 +100,8 @@ async function load(p, kind) {
       }
       e.windRetry = got.partial ? nowS() : 0;
       e.data = got;
-    } else e.alerts = got;
+    } else if (trend) e.trend = got;
+    else e.alerts = got;
     e[failed] = 0;
   } catch {
     e[failed] = nowS();
@@ -109,6 +118,7 @@ function refresh(now = false) {
   const e = entryOf(p);
   if (now || isDue('wind', e.data?.at, e.windFailed || e.windRetry, nowS())) load(p, 'wind');
   if (now || isDue('alerts', e.alerts?.at, e.alertsFailed, nowS())) load(p, 'alerts');
+  if (isDue('trend', e.trend?.at, e.trendFailed, nowS())) load(p, 'trend'); // optional: silent when unavailable
   if (p.unnamed) nameIt(p);
   render();
 }
@@ -266,9 +276,20 @@ function drawDial() {
   }
 }
 
+// "Up 6 mph since yesterday", or nothing when the change is small or unknown.
+function changeText(b) {
+  const t = state.entry.trend;
+  if (!t || nowS() - t.at > 6 * 3600) return '';
+  const c = gustChange(t, b);
+  if (c === null || Math.abs(c) < NOTABLE_CHANGE) return '';
+  return `${c > 0 ? 'up' : 'down'} ${sp(Math.abs(c))} ${unitLabel()} since yesterday`;
+}
+
 function drawPeak() {
   const peak = state.bands.reduce((m, b, i) => (b.gust > state.bands[m].gust ? i : m), 0), b = state.bands[peak];
   $('peak').replaceChildren('Peak gust ', el('b', { textContent: `${sp(b.gust)} ${unitLabel()}` }), `, ${span(b.start, b.end)}`);
+  const change = changeText(b);
+  if (change) $('peak').append(el('span', { className: 'change', textContent: `${change[0] === 'u' ? '↑ Up' : '↓ Down'}${change.slice(change.indexOf(' '))}` }));
   $('peak').onclick = () => select(peak);
 }
 
@@ -306,6 +327,8 @@ function select(i) {
   const on = alertsDuring(state.live, b.start, b.end);
   const notes = [...new Set(on.map(a => a.event + (a.gust ? `: gusts up to ${sp(a.gust)} ${unitLabel()} possible in the alert area` : ' in effect')))];
   if (sp(b.gust) > sp(b.localGust)) notes.unshift(`Highest of ${state.data.models} models. The local model alone says ${sp(b.localGust)} ${unitLabel()}`);
+  const change = changeText(b);
+  if (change) notes.unshift(`Gusts ${change}`);
   $('during').textContent = notes.join('. ');
   [...$('rows').children].forEach((r, k) => { r.classList.toggle('on', k === i); r.querySelector('button').setAttribute('aria-pressed', k === i); });
   const d = $('dial');
@@ -395,7 +418,7 @@ function render() {
   $('forecast').hidden = !p || !state.bands.length;
   if (!state.bands.length) return;
   drawDial(); drawPeak(); drawRows(); drawKey(); select(state.sel);
-  $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Max gust is the highest of ${state.data.models} models.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} Times are local to the place.`);
+  $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Max gust is the highest of ${state.data.models} models.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} ${state.entry.trend ? 'Changes since yesterday compare gusts with forecasts made about a day ago. ' : ''}Times are local to the place.`);
 }
 
 function drawFreshness() {
@@ -595,7 +618,7 @@ addEventListener('online', () => { const e = state.entry; if (e.windFailed || e.
 addEventListener('offline', () => render());
 setInterval(() => refresh(), 30000);
 
-for (const k in entries) entries[k] = { data: entries[k].data, alerts: entries[k].alerts };
+for (const k in entries) entries[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend };
 refresh(); render();
 if (!state.place) locate(emptyMsg); // first run: start from where the person is
 if ('serviceWorker' in navigator) watchForUpdates().catch(() => { /* no offline copy, app still works */ });
