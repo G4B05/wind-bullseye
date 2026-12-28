@@ -1,0 +1,460 @@
+import { highestGusts, UNITS, SPEED_STEPS, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const NS = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs = {}, text) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text != null) n.textContent = text;
+  return n;
+};
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('wb.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('wb.' + k, JSON.stringify(v)); } catch { /* storage full or blocked: app still works */ } },
+};
+
+const region = (navigator.language.split('-')[1] || '').toUpperCase();
+const state = {
+  place: store.get('place', null), recents: store.get('recents', []),
+  palette: store.get('palette', 'gradient'),
+  unit: store.get('unit', region === 'US' || region === 'GB' ? 'mph' : 'kmh'),
+  data: null, alerts: null, bands: [], live: [], sel: 0, note: '', loading: false,
+};
+if (!UNITS[state.unit]) state.unit = 'mph';
+const nowS = () => Date.now() / 1000;
+const keyOf = p => `${p.lat},${p.lon}`;
+
+// ---------- data ----------
+async function getJSON(url, ms = 15000) {
+  const get = () => fetch(url, { signal: AbortSignal.timeout(ms) });
+  const r = await get().catch(get); // one immediate retry for a dropped connection
+  if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status, body: await r.json().catch(() => null) });
+  return r.json();
+}
+
+// Average and direction use the best local model. Gusts take the highest of these, because one
+// model alone can miss the peak. Models that do not cover a place are left out by the service.
+const GUST_MODELS = 'best_match,ncep_nbm_conus,gfs_global,ecmwf_ifs025,gem_seamless,icon_seamless';
+
+async function fetchWind(p) {
+  const v = 'wind_speed_10m,wind_gusts_10m,wind_direction_10m';
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&wind_speed_unit=ms&timezone=auto&timeformat=unixtime&forecast_days=4`;
+  const [d, g] = await Promise.all([
+    getJSON(`${url}&current=${v}&hourly=${v}`),
+    getJSON(`${url}&hourly=wind_gusts_10m&models=${GUST_MODELS}`).catch(() => null), // the main forecast still works alone
+  ]);
+  const high = g && highestGusts(d.hourly, g.hourly);
+  if (high) d.hourly.gust_high = high.values;
+  return { hourly: d.hourly, current: d.current, tz: d.timezone, at: nowS(), models: high?.models || 1 };
+}
+
+async function fetchAlerts(p) {
+  try {
+    const list = parseAlerts(await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat},${p.lon}`));
+    return { covered: true, list, at: nowS() };
+  } catch (e) {
+    if (e.status === 400 && /out of bounds/i.test(e.body?.detail || '')) return { covered: false, list: [], at: nowS() };
+    throw e;
+  }
+}
+
+let loadId = 0;
+async function load() {
+  const p = state.place;
+  if (!p) return;
+  const id = ++loadId, key = keyOf(p);
+  state.loading = true; render();
+  const [w, a] = await Promise.allSettled([fetchWind(p), fetchAlerts(p)]);
+  if (id !== loadId) return; // a newer place was chosen while this was in flight
+  state.loading = false;
+  if (w.status === 'fulfilled') state.data = w.value;
+  if (a.status === 'fulfilled') state.alerts = { ...a.value, failed: false };
+  else state.alerts = { covered: true, list: [], at: null, ...state.alerts, failed: true };
+  if (w.status === 'rejected' || a.status === 'rejected') lastLoad = 0; // try again at the next minute tick
+  state.note = '';
+  if (w.status === 'rejected') {
+    state.note = state.data
+      ? `${navigator.onLine ? 'The forecast could not be updated.' : 'You are offline.'} Showing the one from ${stamp(state.data.at)}.`
+      : `${navigator.onLine ? 'The forecast could not be loaded.' : 'You are offline and this place has no saved forecast.'} Trying again shortly.`;
+  }
+  const cache = store.get('cache', {});
+  cache[key] = { data: state.data, alerts: state.alerts };
+  const keep = new Set([key, ...state.recents.map(keyOf)]);
+  for (const k in cache) if (!keep.has(k)) delete cache[k];
+  store.set('cache', cache);
+  render();
+}
+
+function choose(p) {
+  p = { ...p, lat: +(+p.lat).toFixed(3), lon: +(+p.lon).toFixed(3) };
+  state.place = p;
+  state.recents = [p, ...state.recents.filter(r => keyOf(r) !== keyOf(p))].slice(0, 6);
+  store.set('place', p); store.set('recents', state.recents);
+  restore();
+  state.sel = 0;
+  if ($('placeDlg').open) $('placeDlg').close();
+  if (p.unnamed) nameIt(p);
+  load();
+}
+function restore() {
+  const c = state.place && store.get('cache', {})[keyOf(state.place)];
+  state.data = c?.data || null; state.alerts = c?.alerts || null; state.note = '';
+}
+
+// Coordinates have no name; the weather service can supply the nearest US town.
+async function nameIt(p) {
+  try {
+    const r = (await getJSON(`https://api.weather.gov/points/${p.lat},${p.lon}`)).properties.relativeLocation.properties;
+    const name = `${r.distance?.value > 8000 ? 'Near ' : ''}${r.city}, ${r.state}`;
+    for (const x of [state.place, ...state.recents]) if (keyOf(x) === keyOf(p)) { x.name = name; delete x.unnamed; }
+    store.set('place', state.place); store.set('recents', state.recents);
+    render();
+  } catch { /* outside the US: keep the coordinates */ }
+}
+
+// ---------- formatting ----------
+const tz = () => state.data?.tz;
+const fmt = (s, o) => new Intl.DateTimeFormat(undefined, { timeZone: tz(), ...o }).format(s * 1000);
+const clock = s => fmt(s, { hour: 'numeric', minute: '2-digit' }).replace(/:00(?=\s?[AP]M)/i, '');
+const day = s => fmt(s, { weekday: 'short' });
+const stamp = s => `${day(s)} ${clock(s)}`;
+const span = (a, b) => `${stamp(a)} – ${day(a) === day(b) ? clock(b) : stamp(b)}`;
+const unitLabel = () => UNITS[state.unit].label;
+const sp = v => conv(v, state.unit);
+const from = b => (b.variable ? 'Variable' : compass(b.mean));
+
+// ---------- dial ----------
+const C = 210, R0 = 40, R1 = 186;
+const rAt = i => R0 + (R1 - R0) * i / 10;
+const pt = (r, a) => [C + r * Math.sin(a * Math.PI / 180), C - r * Math.cos(a * Math.PI / 180)];
+function sector(r0, r1, a0, width) {
+  const f = p => p.map(n => n.toFixed(2)).join(' ');
+  if (width >= 359.9) return `${sector(r0, r1, a0, 180)}${sector(r0, r1, a0 + 180, 180)}`;
+  const a1 = a0 + width, big = width > 180 ? 1 : 0;
+  return `M${f(pt(r1, a0))}A${r1} ${r1} 0 ${big} 1 ${f(pt(r1, a1))}L${f(pt(r0, a1))}A${r0} ${r0} 0 ${big} 0 ${f(pt(r0, a0))}Z`;
+}
+// A wedge covers one standard deviation either side of the mean, never thinner than 26 degrees.
+const wedge = b => ({ mid: b.mean, width: Math.max(26, 2 * b.scatter) });
+
+function drawDial() {
+  const d = $('dial'); d.replaceChildren();
+  d.append(svg('circle', { cx: C, cy: C, r: R1, class: 'face' }));
+  // Shade the whole ring of any period a wind alert touches, colored by the most severe one.
+  const windy = state.live.filter(isWind);
+  let shaded = false;
+  state.bands.forEach((b, i) => {
+    const on = alertsDuring(windy, b.start, b.end);
+    if (!on.length) return;
+    shaded = true;
+    d.append(svg('circle', { cx: C, cy: C, r: rAt(i + .5), 'stroke-width': rAt(1) - rAt(0), class: 'tint ' + level(on[0].severity) }));
+  });
+  $('tintKey').hidden = !shaded;
+  for (let a = 0; a < 360; a += 45) {
+    const [x1, y1] = pt(R0, a), [x2, y2] = pt(R1, a);
+    d.append(svg('line', { x1, y1, x2, y2, class: 'spoke' }));
+    const [x, y] = pt(R1 + 13, a);
+    d.append(svg('text', { x, y: y + 5, 'text-anchor': 'middle', 'font-size': a % 90 ? 11 : 15, 'font-weight': a % 90 ? 400 : 700 }, compass(a)));
+  }
+  // Rings that close on 12, 24, 36 and 48 h are heavier and carry the labels.
+  const labelled = { 4: '12 h', 6: '24 h', 8: '36 h', 10: '48 h' };
+  for (let i = 1; i <= 10; i++) d.append(svg('circle', { cx: C, cy: C, r: rAt(i), class: 'ring' + (labelled[i] ? ' hi' : '') }));
+
+  const wedges = state.bands.map(wedge);
+  state.bands.forEach((b, i) => {
+    const r0 = rAt(i) + 1, r1 = rAt(i + 1) - 1, cut = r0 + (r1 - r0) * 0.6;
+    if (b.variable) { // no steady direction: thin full rings, so they do not outweigh real wind
+      const thin = (r, v) => d.append(svg('circle', { cx: C, cy: C, r, class: `thin t${stepOf(v)}` }));
+      thin(r0 + 4, b.avg); thin(r1 - 2.5, b.gust);
+      return;
+    }
+    const { mid, width } = wedges[i], a0 = mid - width / 2;
+    d.append(svg('path', { d: sector(r0, cut - .5, a0, width), class: `w s${stepOf(b.avg)}` }));
+    d.append(svg('path', { d: sector(cut + .5, r1, a0, width), class: `w s${stepOf(b.gust)}` }));
+    const [x1, y1] = pt(r0, mid), [x2, y2] = pt(cut - .5, mid);
+    d.append(svg('line', { x1, y1, x2, y2, class: 'mean' }));
+  });
+  d.append(svg('g', { id: 'selG' })); // under the labels, over the wedges
+
+  const qa = quietAngle(wedges.filter((_, i) => !state.bands[i].variable));
+  for (const i in labelled) {
+    const [x, y] = pt(rAt(+i) - 1, qa);
+    d.append(svg('rect', { x: x - 17, y: y - 8, width: 34, height: 16, rx: 4, class: 'plate' }));
+    d.append(svg('text', { x, y: y + 4.2, 'text-anchor': 'middle', 'font-size': 12 }, labelled[i]));
+  }
+
+  d.append(svg('circle', { cx: C, cy: C, r: R0 - 2, class: 'hub' }));
+  // "Now" is only true of a recent reading; otherwise show the first forecast hour.
+  const cur = state.data.current, fresh = cur && Math.abs(nowS() - cur.time) < 5400;
+  const b0 = state.bands[0];
+  const nowWind = fresh ? { s: cur.wind_speed_10m, d: cur.wind_direction_10m } : b0 && { s: b0.avg, d: b0.mean };
+  if (nowWind) {
+    d.append(svg('text', { x: C, y: C - 13, 'text-anchor': 'middle', 'font-size': 10 }, 'Now'));
+    d.append(svg('text', { x: C, y: C + 9, 'text-anchor': 'middle', 'font-size': 23, 'font-weight': 700 }, sp(nowWind.s)));
+    d.append(svg('text', { x: C, y: C + 22, 'text-anchor': 'middle', 'font-size': 10 }, unitLabel()));
+    if (nowWind.s >= 0.5) d.append(svg('path', { d: `M${C - 6} ${C - R0 + 1}L${C + 6} ${C - R0 + 1}L${C} ${C - R0 + 11}Z`, class: 'arrow', transform: `rotate(${nowWind.d} ${C} ${C})` }));
+  }
+}
+
+function drawPeak() {
+  const peak = state.bands.reduce((m, b, i) => (b.gust > state.bands[m].gust ? i : m), 0), b = state.bands[peak];
+  $('peak').replaceChildren('Peak gust ', el('b', { textContent: `${sp(b.gust)} ${unitLabel()}` }), `, ${span(b.start, b.end)}`);
+  $('peak').onclick = () => select(peak);
+}
+
+function drawKey() {
+  const s = $('sample');
+  // Miniature of one ring: average inside, gust outside.
+  const mini = (r0, r1, c) => {
+    const p = (r, a) => `${(32 + r * Math.sin(a)).toFixed(1)} ${(62 - r * Math.cos(a)).toFixed(1)}`, a = .5;
+    return svg('path', { d: `M${p(r1, -a)}A${r1} ${r1} 0 0 1 ${p(r1, a)}L${p(r0, a)}A${r0} ${r0} 0 0 0 ${p(r0, -a)}Z`, class: 'w ' + c });
+  };
+  s.replaceChildren(mini(34, 47, 's1'), mini(48.5, 58, 's4'));
+  const worst = state.live.find(isWind);
+  if (worst) $('tintSample').setAttribute('class', 'tintFill ' + level(worst.severity));
+  const edges = [0, ...SPEED_STEPS].map(sp);
+  $('scale').replaceChildren(...edges.map((e, i) => {
+    const sw = svg('svg', { 'aria-hidden': 'true' }); sw.append(svg('rect', { width: '100%', height: '100%', class: 's' + i }));
+    return el('div', {}, sw, i === 5 ? `${e}+` : i ? String(e) : `0 ${unitLabel()}`);
+  }));
+}
+
+function select(i) {
+  if (!state.bands.length) return;
+  state.sel = i = Math.max(0, Math.min(state.bands.length - 1, i));
+  const b = state.bands[i];
+  $('selG').replaceChildren(svg('circle', { cx: C, cy: C, r: rAt(i), class: 'selRing' }), svg('circle', { cx: C, cy: C, r: rAt(i + 1), class: 'selRing' }));
+  $('when').textContent = span(b.start, b.end);
+  const fig = (id, v, u) => $(id).replaceChildren(String(v), ...(u ? [el('small', { textContent: u })] : []));
+  fig('avg', sp(b.avg), unitLabel()); fig('gust', sp(b.gust), unitLabel());
+  fig('dir', from(b), b.variable ? '' : `${Math.round(b.mean) % 360}°`);
+  const on = alertsDuring(state.live, b.start, b.end);
+  const notes = [...new Set(on.map(a => a.event + (a.gust ? `: gusts up to ${sp(a.gust)} ${unitLabel()} possible in the alert area` : ' in effect')))];
+  if (sp(b.gust) > sp(b.localGust)) notes.unshift(`Highest of ${state.data.models} models. The local model alone says ${sp(b.localGust)} ${unitLabel()}`);
+  $('during').textContent = notes.join('. ');
+  [...$('rows').children].forEach((r, k) => { r.classList.toggle('on', k === i); r.querySelector('button').setAttribute('aria-pressed', k === i); });
+  const d = $('dial');
+  d.setAttribute('aria-valuemin', 1); d.setAttribute('aria-valuemax', state.bands.length); d.setAttribute('aria-valuenow', i + 1);
+  d.setAttribute('aria-valuetext', `${span(b.start, b.end)}, from ${from(b)}, average ${sp(b.avg)}, gusts to ${sp(b.gust)} ${unitLabel()}`);
+}
+
+function drawRows() {
+  const swatch = v => { const s = svg('svg', { 'aria-hidden': 'true' }); s.append(svg('rect', { width: 10, height: 10, rx: 2, class: 'w s' + stepOf(v) })); return el('span', { className: 'sw' }, s); };
+  $('rows').replaceChildren(...state.bands.map((b, i) => {
+    const tr = el('tr', {},
+      el('td', {}, el('button', { type: 'button', textContent: span(b.start, b.end) })),
+      el('td', { textContent: b.variable ? 'Var.' : from(b) }),
+      el('td', {}, swatch(b.avg), String(sp(b.avg))),
+      el('td', {}, swatch(b.gust), String(sp(b.gust))));
+    tr.onclick = () => select(i);
+    return tr;
+  }));
+}
+
+// ---------- warnings ----------
+const level = s => (s === 'Extreme' ? 'extreme' : s === 'Severe' ? 'severe' : 'minor');
+const phase = a => {
+  const end = a.end ? stamp(a.end) : null;
+  if (a.start > nowS()) return `Starts ${stamp(a.start)}${end ? `, ends ${end}` : ''}`;
+  return end ? `In effect until ${end}` : 'In effect now';
+};
+function drawAlerts() {
+  const box = $('alerts'), a = state.alerts;
+  state.live = a ? liveAlerts(a.list, nowS()) : [];
+  const quiet = t => box.replaceChildren(el('p', { className: 'quiet', textContent: t }));
+  if (!state.place) return box.replaceChildren();
+  if (state.live.length) {
+    const top = state.live[0], more = state.live.length - 1;
+    const icon = svg('svg', { width: 28, height: 28, viewBox: '0 0 28 28', 'aria-hidden': 'true' });
+    icon.append(svg('path', { d: 'M14 4 25 24H3Z' }), svg('path', { d: 'M14 11v6M14 20.6v.1' }));
+    const btn = el('button', { type: 'button', className: 'banner ' + level(top.severity) }, icon,
+      el('span', {}, el('b', { textContent: top.event }),
+        ...(top.gust ? [el('small', { textContent: `Gusts up to ${sp(top.gust)} ${unitLabel()} possible` })] : []),
+        el('small', { textContent: phase(top) }),
+        ...(more ? [el('small', { textContent: `and ${more} more: ${[...new Set(state.live.slice(1).map(x => x.event))].join(', ')}` })] : []),
+        ...(a.failed ? [el('small', { textContent: `Could not refresh. Last checked ${stamp(a.at)}` })] : [])),
+      el('span', { className: 'more', textContent: 'Details' }));
+    btn.setAttribute('aria-haspopup', 'dialog');
+    btn.onclick = openAlerts;
+    return box.replaceChildren(btn);
+  }
+  if (!a) return quiet('Checking for warnings…');
+  if (a.failed) return quiet('Warnings could not be checked. There may be one in effect.');
+  if (!a.covered) return quiet('Warnings are not available here. They cover the United States only.');
+  quiet('No warnings in effect');
+}
+function openAlerts() {
+  const row = (k, v) => (v ? [el('dt', { textContent: k }), el('dd', { textContent: v })] : []);
+  const part = (h, t) => (t ? [el('h4', { textContent: h }), el('p', { className: 'txt', textContent: unwrap(t) })] : []);
+  $('alertTitle').textContent = state.live.length === 1 ? 'Weather alert' : `${state.live.length} weather alerts`;
+  $('alertBody').replaceChildren(...state.live.map(a => el('article', { className: 'alert' },
+    el('h3', { textContent: a.event }),
+    el('span', { className: 'tag ' + level(a.severity), textContent: phase(a) }),
+    el('p', { textContent: a.headline || a.nwsHeadline || '' }),
+    ...part('What to do', a.instruction), ...part('Details', a.description),
+    el('dl', {}, ...row('Severity', a.severity), ...row('Certainty', a.certainty), ...row('Urgency', a.urgency), ...row('Response', a.response),
+      ...row('Starts', a.start && stamp(a.start)), ...row(a.openEnded ? 'Expires' : 'Ends', a.end && stamp(a.end)),
+      ...row('Issued', a.sent && stamp(a.sent)), ...row('Issued by', a.sender), ...row('Area', a.area)))),
+    el('p', {}, el('a', { href: `https://forecast.weather.gov/MapClick.php?lat=${state.place.lat}&lon=${state.place.lon}`, target: '_blank', rel: 'noopener', textContent: 'Open the National Weather Service page for this place' })));
+  $('alertDlg').showModal(); $('alertDlg').scrollTop = 0;
+}
+
+// ---------- page ----------
+function render() {
+  const p = state.place;
+  $('placeName').textContent = p ? p.name : 'Choose a place';
+  document.title = p ? `${p.name} wind` : 'Wind Bullseye';
+  $('empty').hidden = !!p;
+  state.bands = state.data ? buildBands(state.data.hourly, nowS()) : [];
+  drawAlerts();
+  let note = state.note;
+  if (state.data && !state.bands.length) note = `The saved forecast from ${stamp(state.data.at)} has run out. Connect to load a new one.`;
+  else if (p && !state.data && state.loading) note = 'Loading the forecast…';
+  $('notice').hidden = !note; $('notice').textContent = note;
+  $('forecast').hidden = !p || !state.bands.length;
+  if (!state.bands.length) return;
+  drawDial(); drawPeak(); drawRows(); drawKey(); select(state.sel);
+  $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Max gust is the highest of ${state.data.models} models.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} Updated ${stamp(state.data.at)}. Times are local to the place.`);
+}
+
+for (const k in UNITS) $('unit').append(el('option', { value: k, textContent: UNITS[k].label }));
+$('unit').value = state.unit;
+$('unit').onchange = e => { state.unit = e.target.value; store.set('unit', state.unit); render(); };
+
+$('theme').value = windTheme.get();
+$('theme').onchange = e => { windTheme.set(e.target.value); store.set('theme', e.target.value); };
+
+const applyPalette = () => { document.documentElement.dataset.palette = state.palette; };
+for (const r of document.getElementsByName('palette')) {
+  r.checked = r.value === state.palette;
+  r.onchange = () => { state.palette = r.value; store.set('palette', r.value); applyPalette(); };
+}
+applyPalette();
+
+const dial = $('dial');
+function pick(e) {
+  const r = dial.getBoundingClientRect(), k = 420 / r.width;
+  const q = Math.hypot((e.clientX - r.left) * k - C, (e.clientY - r.top) * k - C);
+  if (q > R1 + 6) return;
+  select(Math.floor((q - R0) / ((R1 - R0) / 10)));
+}
+dial.addEventListener('pointerdown', pick);
+dial.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) pick(e); });
+dial.addEventListener('keydown', e => {
+  const to = { ArrowRight: state.sel + 1, ArrowUp: state.sel + 1, ArrowLeft: state.sel - 1, ArrowDown: state.sel - 1, Home: 0, End: 99 }[e.key];
+  if (to !== undefined) { e.preventDefault(); select(to); }
+});
+
+// ---------- place picker ----------
+const msg = t => { $('searchMsg').textContent = t; };
+function listPlaces(places) {
+  $('results').replaceChildren(...places.map(p => {
+    const b = el('button', { type: 'button' }, p.name, ...(p.detail ? [el('small', { textContent: p.detail })] : []));
+    b.onclick = () => choose(p);
+    return el('li', {}, b);
+  }));
+}
+function openPicker() {
+  $('q').value = ''; msg(state.recents.length ? 'Recent places' : ''); listPlaces(state.recents);
+  $('placeDlg').showModal(); $('q').focus();
+}
+$('place').onclick = $('emptySearch').onclick = openPicker;
+
+const STATES = 'AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,DC District of Columbia,FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada,NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming';
+const stateName = Object.fromEntries(STATES.split(',').map(s => [s.slice(0, 2), s.slice(3)]));
+const stateCode = Object.fromEntries(Object.entries(stateName).map(([k, v]) => [v, k]));
+// "chicago il" and "chicago illinois" become "chicago, il".
+const stateTail = new RegExp(`^(.*\\S)\\s+(${Object.entries(stateName).flat().join('|')})$`, 'i');
+const splitState = q => (q.includes(',') ? q : q.replace(stateTail, '$1, $2'));
+let searchId = 0;
+$('searchForm').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('q').value.trim(), id = ++searchId;
+  if (!q) return;
+  const c = parseCoords(q);
+  if (c) return choose({ ...c, name: `${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}`, unnamed: true });
+  msg('Searching…'); $('results').replaceChildren();
+  // The search service matches the town only, so "Chicago, IL" is filtered here.
+  const [town, ...rest] = splitState(q).split(',').map(s => s.trim()).filter(Boolean);
+  try {
+    const d = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(town || q)}&count=${rest.length ? 50 : 8}&language=en&format=json`);
+    if (id !== searchId) return;
+    let found = d.results || [];
+    if (rest.length) {
+      const want = rest.map(r => (stateName[r.toUpperCase()] || r).toLowerCase());
+      const hits = found.filter(r => want.every((w, i) => [r.admin1, r.country, r.country_code, rest[i].toUpperCase() === 'USA' ? 'usa' : ''].some(x => x?.toLowerCase().startsWith(w))));
+      if (hits.length) found = hits;
+    }
+    listPlaces(found.slice(0, 8).map(r => ({ name: stateCode[r.admin1] && r.country_code === 'US' ? `${r.name}, ${stateCode[r.admin1]}` : r.name, detail: [r.admin1, r.country].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude })));
+    msg(found.length ? '' : `No place called "${q}". Check the spelling or enter coordinates like 41.88, -87.63.`);
+  } catch {
+    if (id === searchId) msg('Place search could not be reached. You can still enter coordinates like 41.88, -87.63.');
+  }
+};
+
+// Asks the browser for a position and opens it. `say` shows progress wherever the person is looking.
+function locate(say) {
+  if (!navigator.geolocation) return say('This browser cannot share your location. Search for a place instead.');
+  say('Finding your location…');
+  const before = state.place;
+  navigator.geolocation.getCurrentPosition(
+    g => {
+      if (state.place !== before) return; // a place was picked while waiting
+      say('');
+      choose({ lat: g.coords.latitude, lon: g.coords.longitude, name: 'My location', unnamed: true });
+    },
+    e => say(e.code === 1 ? 'Location access is off for this site. Turn it on in your browser settings, or search for a place.' : 'Your location could not be found. Search for a place instead.'),
+    { timeout: 15000, maximumAge: 300000 });
+}
+const emptyMsg = t => { $('emptyMsg').textContent = t; };
+$('emptyGps').onclick = () => locate(emptyMsg);
+$('gps').onclick = () => locate(msg);
+
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => {
+  if (e.target.closest('[data-close]')) return d.close();
+  const r = d.getBoundingClientRect(); // clicks on the backdrop report the dialog as target
+  if (e.target === d && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right)) d.close();
+});
+
+// ---------- lifecycle ----------
+let lastLoad = 0;
+const refresh = (force) => {
+  if (document.hidden || !state.place) return;
+  if (force || nowS() - lastLoad > 300) { lastLoad = nowS(); load(); } else render();
+};
+document.addEventListener('visibilitychange', () => refresh());
+addEventListener('online', () => refresh(true));
+setInterval(() => refresh(), 60000); // re-slices rings each minute, refetches every 5
+
+restore(); render(); refresh(true);
+if (!state.place) locate(emptyMsg); // first run: start from where the person is
+if ('serviceWorker' in navigator) watchForUpdates().catch(() => { /* no offline copy, app still works */ });
+
+async function watchForUpdates() {
+  const sw = navigator.serviceWorker;
+  const reg = await sw.register('sw.js', { updateViaCache: 'none' });
+  // A worker only counts as an update if an older version is already running this page.
+  const offer = () => { $('update').hidden = !(reg.waiting && sw.controller); };
+  const follow = w => w?.addEventListener('statechange', offer);
+  follow(reg.installing);
+  reg.addEventListener('updatefound', () => follow(reg.installing));
+  offer();
+
+  let accepted = false;
+  $('updateBtn').onclick = () => {
+    if (!reg.waiting) return location.reload();
+    accepted = true;
+    $('updateBtn').disabled = true; $('updateBtn').textContent = 'Updating…';
+    reg.waiting.postMessage('update');
+  };
+  sw.addEventListener('controllerchange', () => { if (accepted) location.reload(); });
+
+  let checked = nowS();
+  const check = () => {
+    if (document.hidden || nowS() - checked < 300) return;
+    checked = nowS();
+    reg.update().catch(() => {});
+  };
+  document.addEventListener('visibilitychange', check);
+  setInterval(check, 60000);
+}

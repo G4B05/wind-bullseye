@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wind Bullseye</title>
+<meta name="description" content="48 hours of wind on one dial: direction, average and peak gusts.">
+<meta name="theme-color" content="#f3f7f7">
+<script src="theme.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/b612-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <button id="place" class="place" aria-haspopup="dialog"><span id="placeName">Choose a place</span><svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5"/></svg></button>
+  <div class="tools">
+  <label class="theme"><span class="sr">Theme</span>
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg>
+    <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  <label class="unit"><span class="sr">Wind speed unit</span><select id="unit"></select></label>
+  </div>
+</header>
+<main>
+  <div class="status">
+    <div id="update" class="update" role="status" hidden><span>A new version is ready</span><button id="updateBtn" class="primary">Update</button></div>
+    <div id="alerts" aria-live="polite"></div>
+    <p id="notice" class="notice" role="status" hidden></p>
+  </div>
+
+  <section id="empty" class="empty" hidden>
+    <h1>48 hours of wind on one dial</h1>
+    <p>Pick a place to see which way the wind will blow, how hard, and when.</p>
+    <div class="actions"><button id="emptyGps" class="primary">Use my location</button><button id="emptySearch">Search for a place</button></div>
+    <p id="emptyMsg" role="status"></p>
+  </section>
+
+  <div id="forecast" class="forecast" hidden>
+    <section class="dialBox" aria-label="Wind dial">
+      <svg id="dial" viewBox="0 0 420 420" tabindex="0" role="slider" aria-label="Forecast period" aria-orientation="horizontal"></svg>
+      <button type="button" id="peak" class="peak"></button>
+      <div class="legend">
+        <div class="scale" id="scale"></div>
+        <fieldset class="palette"><legend class="sr">Dial colors</legend>
+          <label><input type="radio" name="palette" value="gradient"><span>Gradient</span></label>
+          <label><input type="radio" name="palette" value="color"><span>Color</span></label>
+        </fieldset>
+      </div>
+    </section>
+    <section class="readout" aria-live="polite">
+      <p class="when" id="when"></p>
+      <div class="figures">
+        <p><span class="k">Average</span><span class="v" id="avg"></span></p>
+        <p><span class="k">Max gust</span><span class="v" id="gust"></span></p>
+        <p><span class="k">From</span><span class="v" id="dir"></span></p>
+      </div>
+      <p class="during" id="during"></p>
+    </section>
+    <section class="key" aria-labelledby="keyTitle">
+      <h2 id="keyTitle">How to read the dial</h2>
+      <p>The center is now and the rim is 48 hours out. Wedges sit on the side the wind blows from.</p>
+      <div class="sample"><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true" id="sample"></svg>
+        <p><b>Inner part</b> is average wind. <b>Outer edge</b> is the highest gust any model expects.</p></div>
+      <div class="sample"><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true"><circle cx="32" cy="17" r="14" class="thin t3"/><circle cx="32" cy="17" r="9" class="thin t1"/></svg>
+        <p><b>Thin full ring</b> means no steady direction.</p></div>
+      <div class="sample" id="tintKey"><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true"><rect x="8" y="5" width="48" height="24" rx="4" id="tintSample" class="tintFill"/></svg>
+        <p><b>Shaded ring</b> means a wind alert covers some or all of that period. The gust in the alert is the worst case for its whole area, so it can be higher than here.</p></div>
+    </section>
+    <section class="periods">
+      <h2>All periods</h2>
+      <table><thead><tr><th scope="col">When</th><th scope="col">From</th><th scope="col">Avg</th><th scope="col">Gust</th></tr></thead><tbody id="rows"></tbody></table>
+      <p class="source" id="source"></p>
+    </section>
+  </div>
+</main>
+
+<dialog id="placeDlg" aria-labelledby="placeTitle">
+  <div class="dlgHead"><h2 id="placeTitle">Choose a place</h2><button class="close" data-close>Close</button></div>
+  <form id="searchForm" role="search">
+    <label for="q">Town, zip code or coordinates</label>
+    <div class="searchRow"><input id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Chicago, IL"><button class="primary">Search</button></div>
+  </form>
+  <button id="gps" class="wide">Use my location</button>
+  <p id="searchMsg" role="status"></p>
+  <ul id="results" class="list"></ul>
+</dialog>
+
+<dialog id="alertDlg" aria-labelledby="alertTitle">
+  <div class="dlgHead"><h2 id="alertTitle">Warnings</h2><button class="close" data-close>Close</button></div>
+  <div id="alertBody"></div>
+</dialog>
+</body>
+</html>

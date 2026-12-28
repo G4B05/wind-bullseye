@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, stepOf } from '../wind.js';
+
+const T0 = 1798416000; // on the hour
+const series = (n, f) => {
+  const h = { time: [], wind_speed_10m: [], wind_gusts_10m: [], wind_direction_10m: [] };
+  for (let i = 0; i < n; i++) { const [s, g, d] = f(i); h.time.push(T0 + i * HOUR); h.wind_speed_10m.push(s); h.wind_gusts_10m.push(g); h.wind_direction_10m.push(d); }
+  return h;
+};
+
+test('rings cover exactly 48 contiguous hours from the current hour', () => {
+  assert.equal(BAND_HOURS.reduce((a, b) => a + b), 48);
+  const b = buildBands(series(60, () => [5, 8, 90]), T0 + 2 * HOUR + 1700);
+  assert.equal(b.length, 10);
+  assert.equal(b[0].start, T0 + 2 * HOUR);
+  assert.equal(b.at(-1).end - b[0].start, 48 * HOUR);
+  b.slice(1).forEach((x, i) => assert.equal(x.start, b[i].end));
+});
+test('a gust stamped at an hour belongs to the hour before it', () => {
+  const b = buildBands(series(60, i => [5, i === 1 ? 20 : 8, 90]), T0);
+  assert.equal(b[0].gust, 20);
+  assert.equal(b[1].gust, 8);
+});
+test('max gust takes the highest model and keeps the local figure', () => {
+  const h = series(60, () => [5, 8, 90]), none = h.time.map(() => null);
+  const g = highestGusts(h, { time: h.time.slice(0, 40), wind_gusts_10m_a: h.time.slice(0, 40).map((_, i) => (i === 1 ? 18 : null)), wind_gusts_10m_b: none });
+  assert.equal(g.models, 1);
+  h.gust_high = g.values;
+  const b = buildBands(h, T0);
+  assert.equal(b[0].gust, 18); assert.equal(b[0].localGust, 8);
+  assert.equal(b.length, 10); assert.equal(b.at(-1).gust, 8);
+});
+test('rings without data are dropped, not invented', () => {
+  assert.equal(buildBands(series(13, () => [5, 8, 90]), T0).length, 4);
+  assert.equal(buildBands(series(13, () => [5, 8, 90]), T0 + 90 * HOUR).length, 0);
+});
+test('direction averages across north', () => {
+  const d = directionStats([{ speed: 5, dir: 350 }, { speed: 5, dir: 10 }]);
+  assert.ok(d.mean < 0.01 || d.mean > 359.99);
+  assert.ok(Math.abs(d.scatter - 10) < 0.2);
+});
+test('steady and opposing winds', () => {
+  const steady = directionStats([{ speed: 5, dir: 90 }, { speed: 5, dir: 90 }]);
+  assert.ok(steady.scatter < 0.01 && !steady.variable);
+  assert.ok(directionStats([{ speed: 5, dir: 0 }, { speed: 5, dir: 180 }]).variable);
+});
+test('compass and colour steps', () => {
+  assert.deepEqual([0, 359, 225, 11.3].map(compass), ['N', 'N', 'SW', 'NNE']);
+  assert.deepEqual([0, 4, 11.9, 30].map(stepOf), [0, 1, 2, 5]);
+});
+test('alerts: finished ones go, most severe first', () => {
+  const mk = (event, severity, onset, ends) => ({ properties: { id: event, event, severity, onset, ends, expires: '2026-12-27T00:00:00Z' } });
+  const a = parseAlerts({ features: [mk('Old', 'Extreme', '2026-12-27T00:00:00Z', '2026-12-27T10:00:00Z'), mk('Adv', 'Moderate', '2026-12-28T00:00:00Z', '2026-12-29T00:00:00Z'), mk('Warn', 'Severe', '2026-12-28T10:00:00Z', '2026-12-28T20:00:00Z')] });
+  const now = Date.parse('2026-12-28T02:00:00Z') / 1000, live = liveAlerts(a, now);
+  assert.deepEqual(live.map(x => x.event), ['Warn', 'Adv']);
+  assert.deepEqual(alertsDuring(live, now, now + HOUR).map(x => x.event), ['Adv']);
+});
+test('a wind alert outranks another of equal severity', () => {
+  const mk = event => ({ event, severity: 'Moderate', start: 0, end: null });
+  assert.equal(liveAlerts([mk('Special Weather Statement'), mk('Wind Advisory')], 1)[0].event, 'Wind Advisory');
+});
+test('gust figure is read from alert text', () => {
+  const near = (t, v) => assert.ok(Math.abs(statedGust(t) - v) < 0.05, t);
+  near('East winds 20 to 30 mph with gusts up to\n45 mph expected.', 20.12);
+  near('Gusts to 55 kt. Later gusts up to 35 kt.', 28.29);
+  near('gusts 45 to 60 mph', 26.82);
+  assert.equal(statedGust('Higher gusts out of passes. Seas 9 ft, winds 30 kt.'), null);
+});
+test('unwrap keeps bullets and paragraphs', () => {
+  assert.equal(unwrap('* WHAT...West winds\n25 mph.\n\n* WHERE...Bay\narea.'), '* WHAT...West winds 25 mph.\n\n* WHERE...Bay area.');
+});
+test('coordinates', () => {
+  assert.deepEqual(parseCoords('38.98, -76.49'), { lat: 38.98, lon: -76.49 });
+  assert.equal(parseCoords('21401'), null); assert.equal(parseCoords('99, 10'), null);
+});
