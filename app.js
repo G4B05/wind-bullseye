@@ -130,7 +130,9 @@ function refresh(now = false) {
   const p = state.place;
   if (!p || document.hidden) return;
   const e = entryOf(p);
-  if (now || isDue('wind', e.data?.at, e.windFailed || e.windRetry, nowS())) load(p, 'wind');
+  // A forecast saved by an older version lacks the gusts per model: load it again right away.
+  const old = e.data?.models > 1 && !e.data.hourly.gust_models;
+  if (now || isDue('wind', old ? 0 : e.data?.at, e.windFailed || e.windRetry, nowS())) load(p, 'wind');
   if (now || isDue('alerts', e.alerts?.at, e.alertsFailed, nowS())) load(p, 'alerts');
   if (isDue('trend', e.trend?.at, e.trendFailed, nowS())) load(p, 'trend'); // optional: silent when unavailable
   if (isWindy(p) && isDue('usual', e.usual?.at, e.usualFailed, nowS())) load(p, 'usual');
