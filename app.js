@@ -1,4 +1,4 @@
-import { isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -193,8 +193,9 @@ const sp = v => conv(v, state.unit);
 const from = b => (b.variable ? 'Variable' : compass(b.mean));
 
 // ---------- dial ----------
+const RINGS = BAND_HOURS.length;
 const C = 210, R0 = 40, R1 = 186;
-const rAt = i => R0 + (R1 - R0) * i / 10;
+const rAt = i => R0 + (R1 - R0) * i / RINGS;
 const pt = (r, a) => [C + r * Math.sin(a * Math.PI / 180), C - r * Math.cos(a * Math.PI / 180)];
 function sector(r0, r1, a0, width) {
   const f = p => p.map(n => n.toFixed(2)).join(' ');
@@ -202,8 +203,8 @@ function sector(r0, r1, a0, width) {
   const a1 = a0 + width, big = width > 180 ? 1 : 0;
   return `M${f(pt(r1, a0))}A${r1} ${r1} 0 ${big} 1 ${f(pt(r1, a1))}L${f(pt(r0, a1))}A${r0} ${r0} 0 ${big} 0 ${f(pt(r0, a0))}Z`;
 }
-// A wedge covers one standard deviation either side of the mean, never thinner than 26 degrees.
-const wedge = b => ({ mid: b.mean, width: Math.max(26, 2 * b.scatter) });
+// A wedge covers one standard deviation either side of the mean, never thinner than 32 degrees.
+const wedge = b => ({ mid: b.mean, width: Math.max(32, 2 * b.scatter) });
 
 function drawDial() {
   const d = $('dial'); d.replaceChildren();
@@ -218,38 +219,39 @@ function drawDial() {
     d.append(svg('circle', { cx: C, cy: C, r: rAt(i + .5), 'stroke-width': rAt(1) - rAt(0), class: 'tint ' + level(on[0].severity) }));
   });
   $('tintKey').hidden = !shaded;
+  d.append(svg('g', { id: 'selG' })); // a soft shade behind everything drawn on the ring
   for (let a = 0; a < 360; a += 45) {
     const [x1, y1] = pt(R0, a), [x2, y2] = pt(R1, a);
     d.append(svg('line', { x1, y1, x2, y2, class: 'spoke' }));
     const [x, y] = pt(R1 + 13, a);
     d.append(svg('text', { x, y: y + 5, 'text-anchor': 'middle', 'font-size': a % 90 ? 11 : 15, 'font-weight': a % 90 ? 400 : 700 }, compass(a)));
   }
-  // Rings that close on 12, 24, 36 and 48 h are heavier and carry the labels.
-  const labelled = { 4: '12 h', 6: '24 h', 8: '36 h', 10: '48 h' };
-  for (let i = 1; i <= 10; i++) d.append(svg('circle', { cx: C, cy: C, r: rAt(i), class: 'ring' + (labelled[i] ? ' hi' : '') }));
+  // Every ring is labelled with the hours from now at its outer edge.
+  let hours = 0;
+  const labels = BAND_HOURS.map(h => `${hours += h} h`);
+  for (let i = 1; i <= RINGS; i++) d.append(svg('circle', { cx: C, cy: C, r: rAt(i), class: 'ring' }));
 
   const wedges = state.bands.map(wedge);
   state.bands.forEach((b, i) => {
-    const r0 = rAt(i) + 1, r1 = rAt(i + 1) - 1, cut = r0 + (r1 - r0) * 0.6;
+    const r0 = rAt(i) + .75, r1 = rAt(i + 1) - .75, cut = r0 + (r1 - r0) * 0.6;
     if (b.variable) { // no steady direction: thin full rings, so they do not outweigh real wind
       const thin = (r, v) => d.append(svg('circle', { cx: C, cy: C, r, class: `thin t${stepOf(v, state.unit)}` }));
-      thin(r0 + 4, b.avg); thin(r1 - 2.5, b.gust);
+      thin(r0 + (r1 - r0) * .35, b.avg); thin(r0 + (r1 - r0) * .75, b.gust);
       return;
     }
     const { mid, width } = wedges[i], a0 = mid - width / 2;
-    d.append(svg('path', { d: sector(r0, cut - .5, a0, width), class: `w s${stepOf(b.avg, state.unit)}` }));
-    d.append(svg('path', { d: sector(cut + .5, r1, a0, width), class: `w s${stepOf(b.gust, state.unit)}` }));
-    const [x1, y1] = pt(r0, mid), [x2, y2] = pt(cut - .5, mid);
+    d.append(svg('path', { d: sector(r0, cut, a0, width), class: `w s${stepOf(b.avg, state.unit)}` }));
+    d.append(svg('path', { d: sector(cut + .75, r1, a0, width), class: `w s${stepOf(b.gust, state.unit)}` }));
+    const [x1, y1] = pt(r0, mid), [x2, y2] = pt(cut, mid);
     d.append(svg('line', { x1, y1, x2, y2, class: 'mean' }));
   });
-  d.append(svg('g', { id: 'selG' })); // under the labels, over the wedges
 
   const qa = quietAngle(wedges.filter((_, i) => !state.bands[i].variable));
-  for (const i in labelled) {
-    const [x, y] = pt(rAt(+i) - 1, qa);
+  labels.forEach((text, i) => {
+    const [x, y] = pt(rAt(i + 1) - 1, qa);
     d.append(svg('rect', { x: x - 17, y: y - 8, width: 34, height: 16, rx: 4, class: 'plate' }));
-    d.append(svg('text', { x, y: y + 4.2, 'text-anchor': 'middle', 'font-size': 12 }, labelled[i]));
-  }
+    d.append(svg('text', { x, y: y + 4.2, 'text-anchor': 'middle', 'font-size': 12 }, text));
+  });
 
   d.append(svg('circle', { cx: C, cy: C, r: R0 - 2, class: 'hub' }));
   // "Now" is only true of a recent reading; otherwise show the first forecast hour.
@@ -295,7 +297,7 @@ function select(i) {
   if (!state.bands.length) return;
   state.sel = i = Math.max(0, Math.min(state.bands.length - 1, i));
   const b = state.bands[i];
-  $('selG').replaceChildren(svg('circle', { cx: C, cy: C, r: rAt(i), class: 'selRing' }), svg('circle', { cx: C, cy: C, r: rAt(i + 1), class: 'selRing' }));
+  $('selG').replaceChildren(svg('circle', { cx: C, cy: C, r: rAt(i + .5), 'stroke-width': rAt(1) - rAt(0), class: 'selRing' }));
   $('when').textContent = span(b.start, b.end);
   const fig = (id, v, u) => $(id).replaceChildren(String(v), ...(u ? [el('small', { textContent: u })] : []));
   fig('avg', sp(b.avg), unitLabel()); fig('gust', sp(b.gust), unitLabel());
@@ -426,7 +428,7 @@ function pick(e) {
   const r = dial.getBoundingClientRect(), k = 420 / r.width;
   const q = Math.hypot((e.clientX - r.left) * k - C, (e.clientY - r.top) * k - C);
   if (q > R1 + 6) return;
-  select(Math.floor((q - R0) / ((R1 - R0) / 10)));
+  select(Math.floor((q - R0) / ((R1 - R0) / RINGS)));
 }
 dial.addEventListener('pointerdown', pick);
 dial.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) pick(e); });

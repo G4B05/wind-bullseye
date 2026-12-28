@@ -12,7 +12,7 @@ const series = (n, f) => {
 test('rings cover exactly 48 contiguous hours from the current hour', () => {
   assert.equal(BAND_HOURS.reduce((a, b) => a + b), 48);
   const b = buildBands(series(60, () => [5, 8, 90]), T0 + 2 * HOUR + 1700);
-  assert.equal(b.length, 10);
+  assert.equal(b.length, BAND_HOURS.length);
   assert.equal(b[0].start, T0 + 2 * HOUR);
   assert.equal(b.at(-1).end - b[0].start, 48 * HOUR);
   b.slice(1).forEach((x, i) => assert.equal(x.start, b[i].end));
@@ -29,10 +29,10 @@ test('max gust takes the highest model and keeps the local figure', () => {
   h.gust_high = g.values;
   const b = buildBands(h, T0);
   assert.equal(b[0].gust, 18); assert.equal(b[0].localGust, 8);
-  assert.equal(b.length, 10); assert.equal(b.at(-1).gust, 8);
+  assert.equal(b.length, BAND_HOURS.length); assert.equal(b.at(-1).gust, 8);
 });
 test('rings without data are dropped, not invented', () => {
-  assert.equal(buildBands(series(13, () => [5, 8, 90]), T0).length, 4);
+  assert.equal(buildBands(series(13, () => [5, 8, 90]), T0).length, 3);
   assert.equal(buildBands(series(13, () => [5, 8, 90]), T0 + 90 * HOUR).length, 0);
 });
 test('direction averages across north', () => {

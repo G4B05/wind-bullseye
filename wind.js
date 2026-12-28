@@ -1,8 +1,8 @@
 // Pure forecast logic: no DOM, no network. All speeds are m/s, all times are unix seconds.
 export const HOUR = 3600;
 
-// Width in hours of each ring, centre outwards. Totals 48. Fine detail first, then 6 h blocks.
-export const BAND_HOURS = [1, 2, 3, 6, 6, 6, 6, 6, 6, 6];
+// Width in hours of each ring, centre outwards. Totals 48. Fine detail first, then longer blocks.
+export const BAND_HOURS = [3, 3, 6, 12, 12, 12];
 
 export const UNITS = {
   mph: { label: 'mph', k: 2.236936 },
