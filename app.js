@@ -495,6 +495,17 @@ function drawFreshness() {
 }
 $('refresh').onclick = () => refresh(true);
 
+// Shares the app's own address only, never the open place.
+$('share').onclick = async () => {
+  const url = new URL('./', location.href).href;
+  if (navigator.share) {
+    try { return await navigator.share({ title: 'Wind Bullseye', text: '48 hours of wind on one dial', url }); }
+    catch (e) { if (e.name === 'AbortError') return; } // closed without sharing
+  }
+  try { await navigator.clipboard.writeText(url); $('shareMsg').textContent = 'Link copied'; }
+  catch { $('shareMsg').textContent = url; }
+};
+
 // Home screen steps: only for the reader's own phone when it is known, and none in the installed app.
 {
   const ua = navigator.userAgent, android = /Android/.test(ua);
