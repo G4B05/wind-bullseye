@@ -145,6 +145,10 @@ a{color:var(--accent)}
 .feedbackLinks a{display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 22px;border-radius:8px;background:var(--accent);color:var(--onAccent);font-weight:700;text-decoration:none}
 .feedbackLinks svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 @media (max-width:480px){.feedbackLinks a{flex:1}}
+.tip{margin-top:20px;text-align:center}
+.tip a{display:flex;align-items:center;justify-content:center;gap:8px;width:fit-content;min-height:44px;margin:auto;color:var(--ink)}
+.tip svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.tip .quiet{display:block}
 
 dialog{border:0;border-radius:12px;background:var(--bg);color:var(--ink);width:min(640px,calc(100vw - 24px));max-height:88dvh;padding:0 20px 20px;overscroll-behavior:contain}
 /* Pinned to the top: a centered dialog moves when the keyboard or the results change its height. */
