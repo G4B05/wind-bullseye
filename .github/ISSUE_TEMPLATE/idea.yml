@@ -1,0 +1,22 @@
+name: Suggest a feature
+description: An idea that would make the app more useful
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: This page is public. Please leave out your address and anything else private.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like the app to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: When would you use it?
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Filled in by the app

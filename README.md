@@ -20,6 +20,10 @@ Deploy by copying the folder to any HTTPS host. Installing and location access n
 
 While the app is on screen it rechecks warnings every 2 minutes and the forecast every 15, and retries a failure after a minute. Opening the app fetches whatever is due, and switching places always rechecks warnings. The policy is `isDue` in `wind.js`.
 
+## Feedback
+
+Ideas and problems: [open an issue](https://github.com/G4B05/wind-bullseye/issues/new/choose). The app links to the same forms, in `.github/ISSUE_TEMPLATE`, and fills in only its version.
+
 ## Privacy
 
 On first run the app asks for the visitor's location. Places and settings stay in their browser. The chosen place, rounded to about 100 m, is sent to the two services below to get a forecast. There is no tracking.
