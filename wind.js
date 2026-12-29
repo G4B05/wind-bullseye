@@ -295,24 +295,41 @@ export function whenWords(nowHour, days, hour, weekday) {
   return `${days === 1 ? 'tomorrow' : weekday} ${part}`;
 }
 // The headline. `hours` come from hourlyGusts, `peak` is { start, force } of the strongest period, and
-// `say` turns a time into words. Strong wind that comes before the peak is always named too, because a
-// reader who only hears about Thursday would think tonight is fine.
+// `say` turns a time into words. It names when gusts first reach the top strength and when they return to
+// it, before or after the peak: a reader who only hears about Thursday would think tonight is fine.
 const FORCE = ['', 'Strong gusts possible', 'Strong gusts', 'Very strong gusts', 'Storm-force gusts'];
 export function headline(hours, peak, now, say) {
+  // The peak's strength comes from its whole period, so its own hour counts as reaching it.
+  const level = h => Math.max(outlook(h.likely, h.high), h.start === peak.start ? peak.force : 0);
+  const force = Math.max(...hours.map(level)), peakHigh = Math.max(...hours.map(h => h.high));
+  // 5% short of a strength counts as reaching it: 54 mph must not go unmentioned because the peak is 55.
+  const near = h => level(h) >= force || outlook(h.likely && h.likely * 1.05, h.high * 1.05) >= force;
+  // Spells at that strength. A new one starts only after more than two hours below it and a real drop.
   const spells = [];
-  for (const h of hours.filter(h => h.high >= STRONG)) {
+  let low = Infinity;
+  for (const h of hours) {
+    if (!near(h)) { low = Math.min(low, h.high); continue; }
     const last = spells.at(-1);
-    if (last && h.start - last.at(-1).start <= 3 * HOUR) last.push(h); else spells.push([h]); // a short lull does not end it
+    if (last && (h.start - last.at(-1).start <= 3 * HOUR || low >= peakHigh * 0.75)) last.push(h); else spells.push([h]);
+    low = Infinity;
   }
-  const at = spells.findIndex(s => s.some(h => h.start === peak.start)), peakWhen = say(peak.start);
-  if (at < 0) return `${FORCE[peak.force]} ${peakWhen}`;
-  const first = spells[0], again = at > 0, begin = first[0].start <= now ? 'now' : say(first[0].start);
-  if (!again && (begin === peakWhen || peakWhen === 'right now')) return `${FORCE[peak.force]} ${peakWhen}`;
-  const part = again ? first : first.slice(0, 3), top = k => { const v = part.map(h => h[k]).filter(x => x != null); return v.length ? Math.max(...v) : null; };
-  const force = outlook(top('likely'), top('high'));
-  if (force === peak.force) return `${FORCE[force]} ${again ? `${begin}, and again` : `from ${begin}, peaking`} ${peakWhen}`;
-  const then = peak.force === 1 ? (force === 2 ? 'possible again' : 'strong ones possible') : peak.force === 2 ? (force === 1 ? 'likely' : 'strong') : peak.force === 3 ? 'very strong' : 'storm-force';
-  return `${FORCE[force]} ${begin}, ${then} ${peakWhen}`;
+  const has = s => s.some(h => h.start === peak.start), when = t => (t <= now ? 'now' : say(t));
+  const from = w => (w === 'overnight' ? w : `from ${w}`), until = w => (w === 'overnight' ? 'through the night' : `until ${w}`);
+  const first = spells[0], begin = when(first[0].start), peakWhen = say(peak.start), name = FORCE[force];
+  if (spells.length > 2) return `${name} on and off ${begin === 'now' ? '' : `${from(begin)} `}${until(say(spells.at(-1).at(-1).start))}`;
+  if (spells.length === 2) {
+    const again = has(spells[1]) ? peakWhen : say(spells[1][0].start);
+    return `${name} ${begin}${again === begin ? '' : `, and again ${again}`}`;
+  }
+  // The highest gust can be a single model's, at a lower strength than the likely gusts of another time.
+  if (!has(first) && peak.start > first[0].start) return `${name} ${begin}, ${['', 'possible', 'strong', 'very strong'][peak.force]} again ${peakWhen}`;
+  const steady = !has(first) || begin === peakWhen || peakWhen === 'right now';
+  const before = hours.filter(h => h.start < first[0].start && level(h) > 0);
+  if (before.length) { // weaker, but sooner
+    const top = Math.max(...before.map(level)), sooner = when(before.find(h => level(h) === top).start);
+    if (sooner !== begin) return `${FORCE[top]} ${sooner}, ${['', '', top === 1 ? 'likely' : 'strong', 'very strong', 'storm-force'][force]} ${steady ? begin : from(begin)}`;
+  }
+  return `${name} ${!steady ? `${from(begin)}, peaking ${peakWhen}` : has(first) ? peakWhen : begin}`;
 }
 const WORDS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 export const directionWord = d => WORDS[Math.round((((d % 360) + 360) % 360) / 45) % 8];

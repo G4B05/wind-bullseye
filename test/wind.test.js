@@ -240,8 +240,8 @@ test('models only "agree" when they are close', () => {
 
 test('the headline never hides strong wind that comes before the peak', () => {
   const say = t => (t <= T0 ? 'right now' : `h${(t - T0) / HOUR}`);
-  const run = (gust, force, likely = 0.9) => {
-    const hours = Array.from({ length: 48 }, (_, i) => ({ start: T0 + i * HOUR, high: gust(i), likely: gust(i) * likely }));
+  const run = (gust, force, likely = 0.9, weakPeak = false) => {
+    const hours = Array.from({ length: 48 }, (_, i) => ({ start: T0 + i * HOUR, high: gust(i), likely: gust(i) * (i === 40 && weakPeak ? 0.6 : likely) }));
     const top = hours.reduce((a, h) => (h.high > a.high ? h : a));
     return headline(hours, { start: top.start, force }, T0 + 60, say);
   };
@@ -250,13 +250,26 @@ test('the headline never hides strong wind that comes before the peak', () => {
   // strong all the way, peaking later
   assert.equal(run(i => 22 + (i === 30), 3), 'Very strong gusts from now, peaking h30');
   // builds up, with another strength at the start
-  assert.equal(run(i => (i < 20 ? 14 : i < 30 ? 22 : 5) + (i === 25), 3), 'Strong gusts now, very strong h25');
-  assert.equal(run(i => (i < 20 ? 12 : i < 30 ? 14 : 5) + (i === 25), 2, 0.85), 'Strong gusts possible now, likely h25');
+  assert.equal(run(i => (i < 20 ? 14 : i < 30 ? 22 : 5) + (i === 25), 3), 'Strong gusts now, very strong from h20');
+  assert.equal(run(i => (i < 20 ? 12 : i < 30 ? 14 : 5) + (i === 25), 2, 0.85), 'Strong gusts possible now, likely from h20');
   // stronger by the likely gust now than at the peak
-  assert.equal(run(i => (i < 4 ? 14 : i === 40 ? 15 : 5), 1), 'Strong gusts now, possible again h40');
+  assert.equal(run(i => (i < 4 ? 14 : i === 40 ? 15 : 5), 1, 0.9, true), 'Strong gusts now, possible again h40');
   // one spell, or the peak right now
   assert.equal(run(i => (i === 10 ? 20 : 5), 3), 'Very strong gusts h10');
   assert.equal(run(i => 20 - i / 4, 3), 'Very strong gusts right now');
+  // a strong spell between now and the peak, after a lull or in the middle of weaker wind
+  assert.equal(run(i => (i < 3 ? 12 : i > 11 && i < 16 ? 23.2 : i > 39 && i < 44 ? 24.4 + (i === 42) / 10 : 5), 3), 'Very strong gusts h12, and again h42');
+  assert.equal(run(i => (i > 3 && i < 10 ? 23.2 : i > 38 && i < 42 ? 24 + (i === 40) / 10 : 12), 3), 'Very strong gusts h4, and again h40');
+  // another one after the peak
+  assert.equal(run(i => (i < 3 ? 24.5 : i > 39 && i < 44 ? 23.2 : 5), 3), 'Very strong gusts now, and again h40');
+  // just under the peak's strength still counts, and the peak always reaches its own
+  assert.equal(run(i => (i === 5 ? 24.2 : i === 40 ? 24.6 : 5), 4, 1), 'Storm-force gusts h5, and again h40');
+  assert.equal(run(i => (i === 40 ? 18 : 5), 3), 'Very strong gusts h40');
+  // "from overnight" is not English
+  const night = Array.from({ length: 48 }, (_, i) => ({ start: T0 + i * HOUR, high: i > 3 && i < 12 ? 20 + (i === 9) : 5, likely: null }));
+  assert.equal(headline(night, { start: T0 + 9 * HOUR, force: 3 }, T0, t => (t < T0 + 6 * HOUR ? 'overnight' : 'tomorrow morning')), 'Very strong gusts overnight, peaking tomorrow morning');
+  // more than two
+  assert.equal(run(i => (i % 12 === 5 ? 20 + i / 100 : 5), 3), 'Very strong gusts on and off from h5 until h41');
   // a lull of two hours is still the same spell
   assert.equal(run(i => (i < 2 ? 20 : i < 4 ? 5 : i < 9 ? 20 + (i === 8) : 5), 3), 'Very strong gusts from now, peaking h8');
 });
