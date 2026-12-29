@@ -1,5 +1,7 @@
 # Wind Bullseye
 
+> **For planning only. Not for flying, boating or safety decisions.** Forecasts and warnings can be wrong or missing. The app and its code come as is, without warranty, and you use them at your own risk. Read the [full disclaimer](DISCLAIMER.md).
+
 A static PWA showing 48 hours of wind on one dial. No build step, no API keys, no dependencies.
 
 - **Angle**: where the wind blows from. A wedge is centered on the period's mean direction (the notch), and widens as direction varies. A thin full ring means no steady direction.
@@ -33,9 +35,7 @@ On first run the app asks for the visitor's location. Places and settings stay i
 ## Data
 
 - Forecast and place search: Open-Meteo, worldwide. Its free tier is for non-commercial use.
-- Warnings: US National Weather Service, United States and its waters only.
-
-The app is a planning aid. It does not replace official forecasts and is not for flying, boating or safety decisions. It is provided as is, without warranty; see the disclaimer in the app.
+- Warnings and measured wind: US National Weather Service, United States and its waters only.
 
 ## Copyright
 

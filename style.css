@@ -118,6 +118,8 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-c
 .key{border-top:1px solid var(--line);padding-top:4px}
 .keyBody{display:grid;gap:12px;line-height:1.5;padding:4px 0 8px}
 .terms{margin-top:28px;border-top:1px solid var(--ring);padding-top:4px;font-size:.875rem;color:var(--mute)}
+.terms h3{font-size:.875rem;margin:14px 0 4px;color:var(--ink)}
+.terms b{color:var(--ink)}
 .terms p{margin:0 0 10px;max-width:65ch}
 .sample{display:flex;gap:16px;align-items:center}
 .sample svg{flex:none;width:64px;height:34px;overflow:hidden}

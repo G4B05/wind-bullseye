@@ -1,7 +1,7 @@
 // Caches the app shell only. Forecasts are kept by the app so it can state how old they are.
 // VERSION is a hash of the shell files. After changing any of them run `npm run stamp`:
 // browsers only notice a new release when this file changes.
-const VERSION = '0e4bd60eaf';
+const VERSION = '746e60ff97';
 const CACHE = 'wind-bullseye-' + VERSION;
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'theme.js', 'wind.js', 'manifest.webmanifest',
   'fonts/b612-latin-400-normal.woff2', 'fonts/b612-latin-700-normal.woff2', 'icons/icon.svg', 'icons/icon-192.png'];

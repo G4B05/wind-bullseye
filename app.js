@@ -551,6 +551,7 @@ function drawFreshness() {
   $('refresh').setAttribute('aria-disabled', busy);
   $('refreshText').textContent = busy ? 'Updating' : 'Refresh';
 }
+for (const a of document.querySelectorAll('a[href="#terms"]')) a.onclick = e => { e.preventDefault(); $('terms').open = true; $('terms').scrollIntoView(); };
 $('refresh').onclick = () => refresh(true);
 
 // Shares the app's own address only, never the open place.
