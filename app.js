@@ -389,8 +389,12 @@ function modelNote(b) {
 
 function unusualNote(b) {
   const u = state.entry.usual;
-  if (!usualArcs().length || b.variable || b.gust < STRONG || !isUnusual(u, b.mean)) return null;
-  return [el('b', { textContent: 'Unusual direction' }), `: strong wind is usually from ${u.arcs.map(arcName).join(' or ')}`];
+  // Every period says something, so there is no blank space where another period has a note.
+  if (!usualArcs().length) return null;
+  if (b.gust < STRONG) return ['No strong gusts in this period'];
+  if (b.variable) return ['No steady direction in this period'];
+  if (!isUnusual(u, b.mean)) return ['Usual direction for strong wind here'];
+  return [el('b', { textContent: 'Unusual direction' }), `, strong wind is mostly ${u.arcs.map(arcName).join(' or ')}`];
 }
 
 // The notes of every period share one spot and only the selected ones show. The spot is always as
@@ -643,6 +647,8 @@ function drawFreshness() {
   $('fresh').hidden = !state.place;
   $('windAt').textContent = e.data ? `Forecast ${fetched(e.data.at)}` : 'No forecast yet';
   $('alertsAt').textContent = !e.alerts ? 'Warnings not checked yet' : e.alerts.covered ? `Warnings ${fetched(e.alerts.at)}` : '';
+  $('dialAt').hidden = !state.place || !e.data;
+  $('dialAt').replaceChildren('Updated', el('br'), e.data ? fetched(e.data.at) : '');
   $('refresh').classList.toggle('busy', busy);
   $('refresh').setAttribute('aria-disabled', busy);
   $('refreshText').textContent = busy ? 'Updating…' : e.data && !e.windFailed && !e.alertsFailed ? `Refresh, updated ${fetched(e.data.at)}` : 'Refresh';

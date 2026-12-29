@@ -61,8 +61,10 @@ main{max-width:1040px;margin:auto;padding:0 16px 32px}
 
 .forecast{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:4px}
 .forecast.busy{opacity:.45}
-.dialBox{margin:0 -12px}
-#dial{display:block;width:100%;max-width:600px;margin:auto;touch-action:pan-y;cursor:pointer;user-select:none;-webkit-user-select:none;border-radius:50%;overflow:visible}
+.dialBox{margin:0 -12px;position:relative}
+.dialAt{position:absolute;left:12px;top:0;font-size:.75rem;line-height:1.3;color:var(--mute);pointer-events:none}
+#dial{display:block;width:100%;max-width:600px;margin:auto;touch-action:pan-y;cursor:pointer;user-select:none;-webkit-user-select:none;overflow:visible} /* no border-radius: Safari would cut the direction labels */
+#dial:focus-visible{outline:none}#dial:focus-visible .face{stroke:var(--accent);stroke-width:7}
 #dial text{font-family:inherit;fill:var(--ink)}
 .ring{fill:none;stroke:var(--ink);stroke-opacity:.38;stroke-width:1}
 .spoke{stroke:var(--ink);stroke-opacity:.14;stroke-width:1}
@@ -120,7 +122,8 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-c
 .change{display:flex;align-items:center;gap:8px;width:fit-content;padding:5px 12px;border-radius:8px;border:1.5px solid var(--ink);font-weight:700}
 .change.up{background:var(--ink);color:var(--bg)}
 .change svg{flex:none;fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round}
-.notes .change{margin-top:6px;padding:3px 10px;font-size:.9375rem}
+.notes .change{margin-top:6px;padding:0 10px;font-size:.875rem;line-height:1.35;border-width:1px}
+.copyright{margin-top:14px}
 .usual{fill:var(--ink);fill-opacity:.82}
 #dial .usualText{fill:var(--bg)}
 .dots{position:relative;height:15px}
@@ -140,7 +143,7 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-c
 .fold>summary::after,#sureBtn::after,#answerBtn::after{content:"";grid-column:2;grid-row:1;width:9px;height:9px;border:solid var(--mute);border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}
 #sureBtn::after,#answerBtn::after{flex:none;margin-right:5px}
 #sureBtn:disabled{cursor:auto;color:inherit}#sureBtn:disabled::after{display:none}
-#sureMore>.quiet{margin-bottom:4px}
+#sureMore>.quiet{margin:0}
 .fold[open]>summary::after,#sureBtn[aria-expanded=true]::after,#answerBtn[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
 .foldTitle{font-weight:700}
 .fold[open]{padding-bottom:12px}
@@ -152,10 +155,9 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-c
 .menu>.row:first-child{border-top:0}
 .menu select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 10px}
 .menu svg{flex:none}
-.menu .feedback{margin:10px 0;padding:10px 14px;border:0;border-radius:8px;background:var(--accent);color:var(--onAccent);font-weight:700}
-.menu .feedback+.row{border-top:0}
+.menu .feedback{color:var(--accent);font-weight:700}
 .menu small{display:block;font-size:.875rem;color:var(--mute)}
-.menu .feedback small{color:inherit;font-weight:400}
+.menu .feedback small{font-weight:400}
 .menu #shareMsg:empty{display:none}
 .menu #shareMsg{overflow-wrap:anywhere;padding-bottom:8px}
 .install p{padding:0 0 10px 36px}.install p svg{vertical-align:-3px}
