@@ -32,7 +32,7 @@
   <div class="status">
     <div id="update" class="update" role="status" hidden><span>A new version is ready</span><button id="updateBtn" class="primary">Update</button></div>
     <p id="notice" class="notice" role="status" hidden></p>
-    <section id="answer" class="answer" hidden><h1 id="answerTitle"></h1><p id="answerText"></p></section>
+    <section id="answer" class="answer" hidden><h1 id="answerTitle"></h1><p id="answerText"></p><p id="caution" class="caution" hidden></p></section>
     <div id="alerts" aria-live="polite"></div>
   </div>
 
@@ -63,8 +63,10 @@
       </div>
       <p id="measured" class="measured" hidden></p>
     </section>
-    <details id="sure" class="fold">
-      <summary><span class="foldTitle">How sure is this?</span><div class="notes" id="notes"></div></summary>
+    <section id="sure" class="fold">
+      <h2><button id="sureBtn" type="button" class="foldTitle" aria-expanded="false" aria-controls="sureMore">How sure is this?</button></h2>
+      <div class="notes" id="notes"></div>
+      <div id="sureMore" hidden>
       <div id="models" hidden>
         <p class="quiet">Highest gust in each weather model for this period</p>
         <div class="dots" id="dots" aria-hidden="true"></div>
@@ -77,7 +79,8 @@
       <table><thead><tr><th scope="col">Day</th><th scope="col"><span class="sr">Forecast and measured</span></th><th scope="col"><svg width="16" height="8" viewBox="0 0 26 12" aria-hidden="true"><rect x="1" y="1" width="24" height="10" rx="3" class="span"/></svg> Forecast</th><th scope="col"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.5" class="hit"/></svg> Measured</th></tr></thead><tbody id="checkRows"></tbody></table>
       <p id="checkNote" class="source"></p>
     </section>
-    </details>
+      </div>
+    </section>
     <details id="periods" class="fold periods">
       <summary><span class="foldTitle">All six periods</span></summary>
       <table><thead><tr><th scope="col">When</th><th scope="col">From</th><th scope="col">Avg</th><th scope="col">Gusts</th></tr></thead><tbody id="rows"></tbody></table>
@@ -106,6 +109,7 @@
   <footer class="foot">
     <p id="fresh" hidden><span id="windAt"></span> <span id="alertsAt"></span></p>
     <p id="limits" class="limits" hidden>For general information only. Not for flying, boating or safety decisions. <a href="#terms">Disclaimer</a></p>
+    <p><a href="https://docs.google.com/forms/d/e/1FAIpQLScmQLe2LhaE8HWJCf4yNIp506Ano9itZINFWaTOWx4WBsVwEw/viewform" target="_blank" rel="noopener">Send feedback</a></p>
     <p class="copyright">© 2026 Wind Bender (G4B05). All rights reserved.</p>
   </footer>
 </main>

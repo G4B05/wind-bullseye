@@ -294,6 +294,26 @@ export function whenWords(nowHour, days, hour, weekday) {
   if (days === 0) return part === 'night' ? 'tonight' : `this ${part}`;
   return `${days === 1 ? 'tomorrow' : weekday} ${part}`;
 }
+// The headline. `hours` come from hourlyGusts, `peak` is { start, force } of the strongest period, and
+// `say` turns a time into words. Strong wind that comes before the peak is always named too, because a
+// reader who only hears about Thursday would think tonight is fine.
+const FORCE = ['', 'Strong gusts possible', 'Strong gusts', 'Very strong gusts', 'Storm-force gusts'];
+export function headline(hours, peak, now, say) {
+  const spells = [];
+  for (const h of hours.filter(h => h.high >= STRONG)) {
+    const last = spells.at(-1);
+    if (last && h.start - last.at(-1).start <= 3 * HOUR) last.push(h); else spells.push([h]); // a short lull does not end it
+  }
+  const at = spells.findIndex(s => s.some(h => h.start === peak.start)), peakWhen = say(peak.start);
+  if (at < 0) return `${FORCE[peak.force]} ${peakWhen}`;
+  const first = spells[0], again = at > 0, begin = first[0].start <= now ? 'now' : say(first[0].start);
+  if (!again && (begin === peakWhen || peakWhen === 'right now')) return `${FORCE[peak.force]} ${peakWhen}`;
+  const part = again ? first : first.slice(0, 3), top = k => { const v = part.map(h => h[k]).filter(x => x != null); return v.length ? Math.max(...v) : null; };
+  const force = outlook(top('likely'), top('high'));
+  if (force === peak.force) return `${FORCE[force]} ${again ? `${begin}, and again` : `from ${begin}, peaking`} ${peakWhen}`;
+  const then = peak.force === 1 ? (force === 2 ? 'possible again' : 'strong ones possible') : peak.force === 2 ? (force === 1 ? 'likely' : 'strong') : peak.force === 3 ? 'very strong' : 'storm-force';
+  return `${FORCE[force]} ${begin}, ${then} ${peakWhen}`;
+}
 const WORDS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 export const directionWord = d => WORDS[Math.round((((d % 360) + 360) % 360) / 45) % 8];
 

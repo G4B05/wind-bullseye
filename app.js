@@ -1,4 +1,4 @@
-import { outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { headline, outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -414,11 +414,21 @@ function drawAnswer() {
   const dayOf = t => Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: tz() }).format(t * 1000)) / 864e5;
   const when = whenWords(hourOf(nowS()), dayOf(top.start) - dayOf(nowS()), hourOf(top.start), fmt(top.start, { weekday: 'long' }));
   const force = outlook(likely, b.gust), from = b.variable ? 'from changing directions' : `from the ${directionWord(b.mean)}`;
-  $('answerTitle').textContent = force ? `${['', 'Strong gusts possible', 'Strong gusts', 'Very strong gusts', 'Storm-force gusts'][force]} ${when}`
-    : state.live.some(isWind) ? 'No strong gusts in this forecast, but see the warning' : `No strong gusts in the next ${hours.length} hours`;
-  const at = when === 'right now' ? 'now' : `around ${clock(top.start)} ${day(top.start)}`;
-  $('answerText').textContent = !force ? `Highest gust ${sp(b.gust)} ${u} ${at}, ${from}.`
-    : (likely === null || sp(likely) === sp(b.gust) ? `Up to ${sp(b.gust)} ${u}` : `Likely ${sp(likely)} ${u}, up to ${sp(b.gust)}`) + `, ${from}. ${when === 'right now' ? 'The peak is now.' : `Peak ${at}.`}`;
+  const say = t => whenWords(hourOf(nowS()), dayOf(t) - dayOf(nowS()), hourOf(t), fmt(t, { weekday: 'long' }));
+  const at = when === 'right now' ? 'now' : `around ${clock(top.start)} ${day(top.start)}`, alert = state.live.find(isWind);
+  if (force) {
+    $('answerTitle').textContent = headline(hours, { start: top.start, force }, nowS(), say);
+    $('answerText').textContent = (likely === null || sp(likely) === sp(b.gust) ? `Up to ${sp(b.gust)} ${u}` : `Likely ${sp(likely)} ${u}, up to ${sp(b.gust)}`) + `, ${from}. ${when === 'right now' ? 'The peak is now.' : `Peak ${at}.`}`;
+  } else if (alert) { // the alert comes first, whatever this forecast says
+    $('answerTitle').textContent = alert.start > nowS() ? `${alert.event} starts ${say(alert.start)}` : `${alert.event} in effect`;
+    $('answerText').textContent = `This forecast shows gusts only up to ${sp(b.gust)} ${u} here, but gusts can be stronger in the alert area.`;
+  } else {
+    $('answerTitle').textContent = `No strong gusts in the next ${hours.length} hours`;
+    $('answerText').textContent = `Highest gust ${sp(b.gust)} ${u} ${at}, ${from}.`;
+  }
+  const n = state.data.models;
+  $('caution').hidden = n > 2;
+  $('caution').textContent = n > 2 ? '' : `Only ${n === 1 ? 'one weather model' : 'two weather models'} could be loaded, so gusts may be stronger than shown.`;
 }
 
 const peakIndex = () => state.bands.reduce((m, b, i) => (b.gust > state.bands[m].gust ? i : m), 0);
@@ -641,10 +651,18 @@ for (const a of document.querySelectorAll('a[href="#terms"]')) a.onclick = e => 
 $('menuBtn').onclick = () => { $('shareMsg').textContent = ''; $('menuDlg').showModal(); $('menuDlg').scrollTop = 0; };
 
 // Sections stay the way the reader left them.
-for (const d of document.querySelectorAll('.fold')) {
+const keepOpen = (id, open) => store.set('open', [...store.get('open', []).filter(x => x !== id), ...(open ? [id] : [])]);
+for (const d of document.querySelectorAll('details.fold')) {
   d.open = store.get('open', []).includes(d.id);
-  d.addEventListener('toggle', () => store.set('open', [...document.querySelectorAll('.fold')].filter(x => x.open).map(x => x.id)));
+  d.addEventListener('toggle', () => keepOpen(d.id, d.open));
 }
+// This one shows its notes even when closed, so it cannot be a details element.
+function openSure(open) {
+  $('sureBtn').setAttribute('aria-expanded', open);
+  $('sureMore').hidden = !open;
+}
+openSure(store.get('open', []).includes('sure'));
+$('sureBtn').onclick = () => { const open = $('sureMore').hidden; openSure(open); keepOpen('sure', open); };
 $('refresh').onclick = () => refresh(true);
 
 // Shares the app's own address only, never the open place.
@@ -858,7 +876,6 @@ setInterval(() => refresh(), 30000);
 // A load that was cut off by closing the app must not look busy or failed now.
 for (const e of Object.values(entries)) for (const k in e) if (/(Busy|Failed|Retry)$/.test(k)) delete e[k];
 refresh(); render();
-if (!state.place) locate(emptyMsg); // first run: start from where the person is
 if ('serviceWorker' in navigator) watchForUpdates().catch(() => { /* no offline copy, app still works */ });
 
 async function watchForUpdates() {
