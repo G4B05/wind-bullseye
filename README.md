@@ -36,3 +36,9 @@ On first run the app asks for the visitor's location. Places and settings stay i
 - Warnings: US National Weather Service, United States and its waters only.
 
 The app is a planning aid. It does not replace official forecasts and is not for flying, boating or safety decisions. It is provided as is, without warranty; see the disclaimer in the app.
+
+## Copyright
+
+© 2026 Wind Bender (G4B05). All rights reserved.
+
+The B612 font is not included in this: it has its own license, in `fonts/LICENSE.txt`.
