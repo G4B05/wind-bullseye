@@ -1,4 +1,4 @@
-import { exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -370,7 +370,7 @@ function changeBadge(b) {
 // One dot per model over the color scale, for the selected period.
 function drawDots(b) {
   const edges = stepEdges(state.unit), show = windy(state.bands) && b.models.length > 2;
-  $('dots').hidden = $('dotsKey').hidden = !show;
+  $('models').hidden = $('dotsKey').hidden = !show;
   if (!show) return;
   $('dots').replaceChildren(...b.models.map(m => {
     const v = conv(m, state.unit), i = edges.findLastIndex(e => v >= e), wide = (edges[i + 1] ?? 2 * edges[5] - edges[4]) - edges[i];
@@ -383,6 +383,7 @@ function modelNote(b) {
   const n = b.models.length, kind = agreement(b.models), u = unitLabel();
   const range = (a, z) => (sp(a) === sp(z) ? `${sp(a)} ${u}` : `${sp(a)}–${sp(z)} ${u}`);
   if (kind === 'lone') return [el('b', { textContent: `Only one of ${n} models expects ${sp(b.models.at(-1))}` }), `, the others ${range(b.models[0], b.models.at(-2)).replace(' ' + u, '')}`];
+  if (kind === 'some') return [el('b', { textContent: `Models range from ${sp(b.models[0])} to ${sp(b.models.at(-1))} ${u}` })];
   return [el('b', { textContent: kind === 'wide' ? 'Models disagree' : 'Models agree' }), `: ${n} of them say ${range(b.models[0], b.models.at(-1))}`];
 }
 
@@ -396,8 +397,28 @@ function unusualNote(b) {
 // tall as the longest of them, so nothing below moves while sliding through the periods.
 function drawNotes() {
   const several = b => windy(state.bands) && b.models.length > 2;
-  $('notes').replaceChildren(...state.bands.map(b => el('div', {},
-    ...[several(b) ? modelNote(b) : null, unusualNote(b)].filter(Boolean).map(parts => el('p', {}, ...parts)), ...changeBadge(b))));
+  const para = parts => (parts ? [el('p', {}, ...parts)] : []);
+  const badges = state.bands.map(changeBadge), some = badges.some(x => x.length);
+  const same = b => (some ? [el('p', { className: 'quiet', textContent: gustChange(state.entry.trend, b) === null ? 'No comparison with yesterday for this period' : 'About the same as yesterday’s forecast' })] : []);
+  $('notes').replaceChildren(...state.bands.map((b, i) => el('div', {}, ...para(several(b) && modelNote(b)), ...(badges[i].length ? badges[i] : same(b)))));
+  $('unusual').replaceChildren(...state.bands.map(b => el('div', {}, ...para(unusualNote(b)))));
+}
+
+// The whole 48 hours in a headline and one sentence.
+function drawAnswer() {
+  $('answer').hidden = !state.place;
+  if (!state.place) return;
+  const b = state.bands[peakIndex()], likely = likelyGust(b), u = unitLabel(), hours = hourlyGusts(state.data.hourly, nowS());
+  const top = hours.filter(h => h.start >= b.start && h.start < b.end).reduce((a, h) => (h.high > a.high ? h : a));
+  const hourOf = t => +new Intl.DateTimeFormat('en-US', { timeZone: tz(), hour: 'numeric', hourCycle: 'h23' }).format(t * 1000);
+  const dayOf = t => Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: tz() }).format(t * 1000)) / 864e5;
+  const when = whenWords(hourOf(nowS()), dayOf(top.start) - dayOf(nowS()), hourOf(top.start), fmt(top.start, { weekday: 'long' }));
+  const force = outlook(likely, b.gust), from = b.variable ? 'from changing directions' : `from the ${directionWord(b.mean)}`;
+  $('answerTitle').textContent = force ? `${['', 'Strong gusts possible', 'Strong gusts', 'Very strong gusts', 'Storm-force gusts'][force]} ${when}`
+    : state.live.some(isWind) ? 'No strong gusts in this forecast, but see the warning' : `No strong gusts in the next ${hours.length} hours`;
+  const at = when === 'right now' ? 'now' : `around ${clock(top.start)} ${day(top.start)}`;
+  $('answerText').textContent = !force ? `Highest gust ${sp(b.gust)} ${u} ${at}, ${from}.`
+    : (likely === null || sp(likely) === sp(b.gust) ? `Up to ${sp(b.gust)} ${u}` : `Likely ${sp(likely)} ${u}, up to ${sp(b.gust)}`) + `, ${from}. ${when === 'right now' ? 'The peak is now.' : `Peak ${at}.`}`;
 }
 
 const peakIndex = () => state.bands.reduce((m, b, i) => (b.gust > state.bands[m].gust ? i : m), 0);
@@ -440,7 +461,7 @@ function away(km) {
 // Past days: a bar from the likely to the worst-case gust, and a dot for the gust that was measured.
 function drawCheck() {
   const c = state.entry.check, days = c?.days || [];
-  $('check').hidden = !state.place || days.length < 3;
+  $('check').hidden = !state.place || days.length < 3 || nowS() - c.at > 36 * 3600; // the rows only name weekdays, so old ones would mislead
   if ($('check').hidden) return;
   const v = verdict(days, sp), u = unitLabel(), n = v?.days;
   const near = v && Math.abs(v.bias) < 1.35; // 3 mph
@@ -484,7 +505,7 @@ function drawKey() {
     const sw = svg('svg', { width: 14, height: 14, 'aria-hidden': 'true' }); sw.append(svg('rect', { width: 14, height: 14, rx: 3, class: 'w s' + i }));
     return el('li', {}, sw, el('span', { className: 'range', textContent: i === 5 ? `${e}+` : `${e}–${edges[i + 1] - 1}` }), STEP_NAMES[i]);
   }));
-  $('scale').replaceChildren(...edges.map((e, i) => {
+  for (const scale of document.querySelectorAll('.scale')) scale.replaceChildren(...edges.map((e, i) => {
     const sw = svg('svg', { 'aria-hidden': 'true' }); sw.append(svg('rect', { width: '100%', height: '100%', class: 's' + i }));
     return el('div', {}, sw, i === 5 ? `${e}+` : i ? String(e) : `0 ${unitLabel()}`);
   }));
@@ -501,13 +522,14 @@ function select(i) {
   const w = SW / 48;
   if ($('stripSel')) { $('stripSel').setAttribute('x', b.offset * w); $('stripSel').setAttribute('width', b.hours * w); }
   const likely = likelyGust(b);
-  $('avg').replaceChildren(String(sp(b.avg)), el('small', { textContent: unitLabel() })); $('gust').textContent = sp(b.gust); $('dir').textContent = b.variable ? 'Var.' : from(b);
+  const unit = () => el('small', { textContent: unitLabel() });
+  $('avg').textContent = sp(b.avg); $('gust').replaceChildren(String(sp(b.gust)), ...(likely === null ? [unit()] : [])); $('dir').textContent = b.variable ? 'Var.' : from(b);
   $('likelyBox').hidden = likely === null;
-  if (likely !== null) $('likely').textContent = sp(likely);
+  if (likely !== null) $('likely').replaceChildren(String(sp(likely)), unit());
   $('gustLabel').textContent = likely === null ? 'Max gust' : 'Worst case';
   $('dirLabel').textContent = b.variable ? 'From' : `From ${Math.round(b.mean) % 360}°`;
   drawDots(b);
-  [...$('notes').children].forEach((n, k) => n.classList.toggle('on', k === i));
+  for (const box of [$('notes'), $('unusual')]) [...box.children].forEach((n, k) => n.classList.toggle('on', k === i));
   [...$('rows').children].forEach((r, k) => { r.classList.toggle('on', k === i); r.querySelector('button').setAttribute('aria-pressed', k === i); });
   const d = $('dial');
   d.setAttribute('aria-valuemin', 1); d.setAttribute('aria-valuemax', state.bands.length); d.setAttribute('aria-valuenow', i + 1);
@@ -597,8 +619,11 @@ function render() {
   $('forecast').hidden = !state.bands.length;
   $('forecast').classList.toggle('example', !p);
   $('exampleTitle').hidden = !!p;
-  if (!state.bands.length) return;
-  drawDial(); drawStrip(); drawMeasured(); drawNotes(); drawRows(); drawCheck(); drawKey(); select(state.picked ? state.sel : peakIndex());
+  $('limits').hidden = !p;
+  if (!state.bands.length) { $('answer').hidden = true; return; }
+  drawAnswer(); drawDial(); drawStrip(); drawMeasured(); drawNotes(); drawRows(); drawCheck(); drawKey();
+  $('sure').hidden = $('check').hidden && ![$('notes'), $('unusual')].some(n => n.textContent);
+  select(state.picked ? state.sel : peakIndex());
   $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Worst case is the highest of ${state.data.models} models, likely is the middle one.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} ${isCurrent(state.entry.obs, nowS()) ? 'Measured wind from the US National Weather Service. ' : ''}${state.entry.trend ? 'Changes since yesterday compare gusts with forecasts made about a day ago. ' : ''}Times are local to the place.`);
 }
 
@@ -609,9 +634,17 @@ function drawFreshness() {
   $('alertsAt').textContent = !e.alerts ? 'Warnings not checked yet' : e.alerts.covered ? `Warnings ${fetched(e.alerts.at)}` : '';
   $('refresh').classList.toggle('busy', busy);
   $('refresh').setAttribute('aria-disabled', busy);
-  $('refreshText').textContent = busy ? 'Updating' : 'Refresh';
+  $('refreshText').textContent = busy ? 'Updating…' : e.data && !e.windFailed && !e.alertsFailed ? `Refresh now (updated ${fetched(e.data.at)})` : 'Refresh now';
+  $('refresh').hidden = !state.place;
 }
-for (const a of document.querySelectorAll('a[href="#terms"]')) a.onclick = e => { e.preventDefault(); $('terms').open = true; $('terms').scrollIntoView(); };
+for (const a of document.querySelectorAll('a[href="#terms"]')) a.onclick = e => { e.preventDefault(); $('menuDlg').showModal(); $('terms').open = true; $('terms').scrollIntoView(); };
+$('menuBtn').onclick = () => { $('shareMsg').textContent = ''; $('menuDlg').showModal(); $('menuDlg').scrollTop = 0; };
+
+// Sections stay the way the reader left them.
+for (const d of document.querySelectorAll('.fold')) {
+  d.open = store.get('open', []).includes(d.id);
+  d.addEventListener('toggle', () => store.set('open', [...document.querySelectorAll('.fold')].filter(x => x.open).map(x => x.id)));
+}
 $('refresh').onclick = () => refresh(true);
 
 // Shares the app's own address only, never the open place.
@@ -822,7 +855,8 @@ addEventListener('online', () => { const e = state.entry; if (e.windFailed || e.
 addEventListener('offline', () => render());
 setInterval(() => refresh(), 30000);
 
-for (const k in entries) entries[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend, usual: entries[k].usual };
+// A load that was cut off by closing the app must not look busy or failed now.
+for (const e of Object.values(entries)) for (const k in e) if (/(Busy|Failed|Retry)$/.test(k)) delete e[k];
 refresh(); render();
 if (!state.place) locate(emptyMsg); // first run: start from where the person is
 if ('serviceWorker' in navigator) watchForUpdates().catch(() => { /* no offline copy, app still works */ });

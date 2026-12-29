@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -215,4 +215,25 @@ test('the example on the start screen is a complete forecast', () => {
   const bands = buildBands(exampleForecast(T0 + 900).hourly, T0 + 900);
   assert.equal(bands.length, BAND_HOURS.length);
   assert.ok(bands.some(b => b.gust > STRONG) && bands.every(b => b.models.length === 6));
+});
+
+test('the answer in words', () => {
+  assert.deepEqual([[5, 8], [8, 13], [12, 20], [18, 22], [25, 30], [null, 13], [null, 5]].map(a => outlook(...a)), [0, 1, 2, 3, 4, 2, 0]);
+  const w = (...a) => whenWords(...a, 'Wednesday');
+  assert.equal(w(14, 0, 14), 'right now');
+  assert.equal(w(14, 0, 16), 'this afternoon');
+  assert.equal(w(14, 0, 22), 'tonight');
+  assert.equal(w(1, 0, 4), 'early this morning');
+  assert.equal(w(22, 1, 3), 'overnight');
+  assert.equal(w(22, 1, 8), 'tomorrow morning');
+  assert.equal(w(22, 2, 3), 'early Wednesday');
+  assert.equal(w(22, 2, 18), 'Wednesday evening');
+  assert.deepEqual([0, 117, 359, 200].map(directionWord), ['north', 'southeast', 'north', 'south']);
+});
+
+test('models only "agree" when they are close', () => {
+  assert.equal(agreement([10, 11, 12, 13]), 'close');
+  assert.equal(agreement([10, 12, 13, 15]), 'some');
+  assert.equal(agreement([10, 13, 15, 17]), 'wide'); // 22 to 38 mph
+  assert.equal(agreement([10, 11, 12, 20]), 'lone');
 });

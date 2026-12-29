@@ -35,17 +35,9 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;ma
 .place span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .place svg{width:12px;flex:none;fill:none;stroke:currentColor;stroke-width:2}
 .tools{display:flex;gap:8px;flex:none}
-.theme{position:relative;width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
-.theme svg{width:22px;fill:none;stroke:currentColor;stroke-width:2}
-.theme path{fill:currentColor}
-.theme select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.theme:focus-within{outline:3px solid var(--accent);outline-offset:2px}
 option{background:var(--panel);color:var(--ink)}
-.unit{position:relative;display:flex;height:44px}
-.unit select{-webkit-appearance:none;appearance:none;height:44px;margin:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 32px 0 14px;line-height:1.2}
-.unit svg{position:absolute;right:12px;top:18px;fill:none;stroke:currentColor;stroke-width:2;pointer-events:none}
 .icon{width:44px;height:44px;padding:0;display:grid;place-items:center}
-.icon svg,.fresh svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.icon svg,.menu svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .icon[aria-expanded=true]{background:var(--accent);color:var(--onAccent)}
 
 main{max-width:1040px;margin:auto;padding:0 16px 32px}
@@ -59,11 +51,6 @@ main{max-width:1040px;margin:auto;padding:0 16px 32px}
 .quiet,.notice{font-size:.875rem;color:var(--mute)}
 .notice{color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 14px;background:var(--panel)}
 
-.fresh{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:.875rem}
-.fresh p{color:var(--mute)}
-.fresh p span{display:inline-block;margin-right:10px}
-.fresh button{position:relative;display:flex;align-items:center;gap:8px;flex:none;padding:3px 10px;min-height:32px}
-.fresh button::after{content:"";position:absolute;inset:-6px}
 .busy svg{animation:turn 1s linear infinite}
 @keyframes turn{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.busy svg{animation:none}.slide{transition:none!important}}
@@ -115,11 +102,9 @@ main{max-width:1040px;margin:auto;padding:0 16px 32px}
 .v small{font-size:.875rem;font-weight:400;margin-left:4px}
 .force{font-size:.875rem}
 summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-content:center}
-.key{border-top:1px solid var(--line);padding-top:4px}
 .keyBody{display:grid;gap:12px;line-height:1.5;padding:4px 0 8px}
 .terms{margin-top:28px;border-top:1px solid var(--ring);padding-top:4px;font-size:.875rem;color:var(--mute)}
 .terms h3{font-size:.875rem;margin:14px 0 4px;color:var(--ink)}
-.copyright{margin-top:8px;font-size:.8125rem;color:var(--mute)}
 .terms b{color:var(--ink)}
 .terms p{margin:0 0 10px;max-width:65ch}
 .sample{display:flex;gap:16px;align-items:center}
@@ -141,12 +126,35 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-c
 .dots{position:relative;height:15px}
 .dots i{position:absolute;bottom:3px;width:10px;height:10px;margin-left:-6.5px;border-radius:50%;background:var(--ink);border:1.5px solid var(--bg);box-sizing:content-box}
 .dotSample{fill:var(--ink)}
+.answer h1{font-size:1.375rem;line-height:1.2;text-wrap:balance}
+.answer p{margin-top:3px}
+.fold{border-top:1px solid var(--line)}
+.fold>summary{padding:10px 0;list-style:none;display:grid;grid-template-columns:1fr 14px;gap:0 12px;align-items:center;font-weight:400}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::after{content:"";grid-column:2;grid-row:1;width:9px;height:9px;border:solid var(--mute);border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}
+.fold[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+.foldTitle{font-weight:700}
+.fold>summary .notes{grid-column:1/-1}
+.fold[open]{padding-bottom:12px}
+.foot{margin-top:20px;border-top:1px solid var(--line);padding-top:12px;display:grid;gap:6px;font-size:.8125rem;color:var(--mute)}
+.foot span+span{margin-left:8px}
+.dotsIcon{fill:currentColor!important}
+.menu .row{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:8px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;color:var(--ink);text-align:left;text-decoration:none;font-weight:400}
+.menu label.row{justify-content:space-between}
+.menu>.row:first-child{border-top:0}
+.menu select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 10px}
+.menu svg{flex:none}
+.menu small{display:block;font-size:.875rem;color:var(--mute)}
+.menu #shareMsg:empty{display:none}
+.menu #shareMsg{overflow-wrap:anywhere;padding-bottom:8px}
+.install p{padding:0 0 10px 36px}.install p svg{vertical-align:-3px}
+.menu .terms{margin-top:0}
 .notes{display:grid}
 .notes>div{grid-area:1/1;visibility:hidden}.notes>.on{visibility:visible}
 .notes p{margin-top:6px;font-size:.9375rem;line-height:1.35}
 .exampleTitle{font-size:.9375rem;font-weight:400;margin-top:8px}
-.example .periods,.example .key,.example .limits{display:none}
-.check{margin-top:20px;border-top:1px solid var(--line);padding-top:16px}
+.example .periods{display:none}
+.check{margin-top:16px}
 .check h2{font-size:1rem;margin-bottom:4px}
 .check td{padding-top:7px;padding-bottom:7px}
 .check tbody tr{cursor:auto}
@@ -154,7 +162,6 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-c
 .check th,.check td{white-space:nowrap}
 .plot svg{display:block;width:100%;height:auto;min-width:70px}
 .span{fill:var(--ringHi)}.track{stroke:var(--line)}.hit{fill:var(--ink);stroke:var(--bg);stroke-width:1}
-.periods h2{font-size:1rem;margin-bottom:4px}
 table{width:100%;border-collapse:collapse}
 th{font-weight:400;font-size:.875rem;color:var(--mute);text-align:left;padding:6px 8px}
 td{border-top:1px solid var(--line);padding:0 8px}
@@ -169,28 +176,6 @@ td .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-righ
 td .sw svg{display:block;width:10px;height:10px}
 .source{font-size:.875rem;color:var(--mute);margin-top:12px}
 a{color:var(--accent)}
-.install{display:flex;gap:16px;align-items:flex-start;margin-top:28px;padding-top:20px;border-top:1px solid var(--ring)}
-.install[hidden]{display:none}
-.install img{flex:none;border-radius:13px}
-.install h2{font-size:1rem;margin-bottom:4px}
-.install p+p{margin-top:8px}
-.install svg{vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.feedback{margin-top:28px;padding-top:20px;border-top:1px solid var(--ring)}
-.feedback h2{font-size:1rem;margin-bottom:4px}
-.feedbackLinks{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 8px}
-.feedbackLinks a{display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 22px;border-radius:8px;background:var(--accent);color:var(--onAccent);font-weight:700;text-decoration:none}
-.feedbackLinks svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-@media (max-width:480px){.feedbackLinks a{flex:1}}
-.share{margin-top:16px}
-.share button{display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 22px}
-.share svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round}
-.share p{margin-top:8px;overflow-wrap:anywhere}
-.share p:empty{display:none}
-@media (max-width:480px){.share button{width:100%}}
-.tip{margin-top:20px;text-align:center}
-.tip a{display:flex;align-items:center;justify-content:center;gap:8px;width:fit-content;min-height:44px;margin:auto;color:var(--ink)}
-.tip svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-.tip .quiet{display:block}
 
 dialog{border:0;border-radius:12px;background:var(--bg);color:var(--ink);width:min(640px,calc(100vw - 24px));max-height:88dvh;padding:0 20px 20px;overscroll-behavior:contain}
 /* Pinned to the top: a centered dialog moves when the keyboard or the results change its height. */
@@ -247,8 +232,6 @@ dialog::backdrop{background:rgb(5 20 24/.55)}
   .banner{column-gap:8px;padding:8px 10px}
 }
 @media (max-width:480px){
-  #refreshText{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  .fresh button{width:40px;justify-content:center;padding:3px}
   .banner small,.notes p,.measured,.limits{font-size:.8125rem}
   .limits{letter-spacing:-.01em}
   th,td{padding-left:4px;padding-right:4px}

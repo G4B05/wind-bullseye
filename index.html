@@ -26,22 +26,14 @@
 <body>
 <header>
   <button id="place" class="place" aria-haspopup="dialog"><span id="placeName">Choose a place</span><svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5"/></svg></button>
-  <div class="tools">
-  <label class="theme"><span class="sr">Theme</span>
-    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg>
-    <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-  <label class="unit"><span class="sr">Wind speed unit</span><select id="unit"></select><svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5"/></svg></label>
-  </div>
+  <button id="menuBtn" class="icon" type="button" aria-label="Menu" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" class="dotsIcon"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
 </header>
 <main>
   <div class="status">
     <div id="update" class="update" role="status" hidden><span>A new version is ready</span><button id="updateBtn" class="primary">Update</button></div>
-    <div id="alerts" aria-live="polite"></div>
-    <div id="fresh" class="fresh" hidden>
-      <p><span id="windAt"></span><span id="alertsAt"></span></p>
-      <button id="refresh" type="button"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5"/></svg><span id="refreshText">Refresh</span></button>
-    </div>
     <p id="notice" class="notice" role="status" hidden></p>
+    <section id="answer" class="answer" hidden><h1 id="answerTitle"></h1><p id="answerText"></p></section>
+    <div id="alerts" aria-live="polite"></div>
   </div>
 
   <section id="empty" class="empty" hidden>
@@ -61,32 +53,38 @@
     <section class="readout" aria-live="polite">
       <div class="whenRow"><p class="when" id="when"></p><span id="peakTag" class="peakTag">Peak</span><button id="toPeak" type="button" hidden>Show peak</button></div>
       <div class="figures">
-        <p><span class="k">Average</span><span class="v" id="avg"></span></p>
         <p id="likelyBox"><span class="k">Likely gust</span><span class="v" id="likely"></span></p>
         <p><span class="k" id="gustLabel">Worst case</span><span class="v" id="gust"></span></p>
         <p><span class="k" id="dirLabel">From</span><span class="v" id="dir"></span></p>
+        <p><span class="k">Average</span><span class="v" id="avg"></span></p>
       </div>
       <div class="legend">
-        <div class="dots" id="dots" aria-hidden="true" hidden></div>
-        <div class="scale" id="scale"></div>
+        <div class="scale"></div>
       </div>
-      <div class="notes" id="notes"></div>
       <p id="measured" class="measured" hidden></p>
     </section>
-    <p class="limits">For general information only. Not for flying, boating or safety decisions. <a href="#terms">Disclaimer</a></p>
-    <section class="periods">
-      <h2>All periods</h2>
-      <table><thead><tr><th scope="col">When</th><th scope="col">From</th><th scope="col">Avg</th><th scope="col">Gusts</th></tr></thead><tbody id="rows"></tbody></table>
-      <p class="source" id="source"></p>
-    </section>
+    <details id="sure" class="fold">
+      <summary><span class="foldTitle">How sure is this?</span><div class="notes" id="notes"></div></summary>
+      <div id="models" hidden>
+        <p class="quiet">Highest gust in each weather model for this period</p>
+        <div class="dots" id="dots" aria-hidden="true"></div>
+        <div class="scale" aria-hidden="true"></div>
+      </div>
+      <div class="notes" id="unusual"></div>
     <section id="check" class="check" hidden>
       <h2>How good was the forecast?</h2>
       <p id="verdict"></p>
       <table><thead><tr><th scope="col">Day</th><th scope="col"><span class="sr">Forecast and measured</span></th><th scope="col"><svg width="16" height="8" viewBox="0 0 26 12" aria-hidden="true"><rect x="1" y="1" width="24" height="10" rx="3" class="span"/></svg> Forecast</th><th scope="col"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.5" class="hit"/></svg> Measured</th></tr></thead><tbody id="checkRows"></tbody></table>
       <p id="checkNote" class="source"></p>
     </section>
-    <details class="key">
-      <summary>How to read this</summary>
+    </details>
+    <details id="periods" class="fold periods">
+      <summary><span class="foldTitle">All six periods</span></summary>
+      <table><thead><tr><th scope="col">When</th><th scope="col">From</th><th scope="col">Avg</th><th scope="col">Gusts</th></tr></thead><tbody id="rows"></tbody></table>
+      <p class="source" id="source"></p>
+    </details>
+    <details id="key" class="fold key">
+      <summary><span class="foldTitle">How to read the dial</span></summary>
       <div class="keyBody">
       <p>The center is now and the rim is 48 hours out. Wedges sit on the side the wind blows from.</p>
       <div class="sample"><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true" id="sample"></svg>
@@ -98,32 +96,35 @@
       <div class="sample" id="usualKey" hidden><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true"><path d="M8 11Q32 27 56 11L60 20Q32 38 4 20Z" class="usual"/></svg>
         <p><b>Band outside the rim</b> marks where strong wind usually comes from here at this time of year, based on the past ten years.</p></div>
       <div class="sample" id="dotsKey" hidden><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true" class="dotSample"><circle cx="14" cy="17" r="5"/><circle cx="25" cy="17" r="5"/><circle cx="50" cy="17" r="5"/></svg>
-        <p><b>Dots above the scale</b> are the max gusts from each weather model for the selected period. Dots close together mean the models agree.</p></div>
+        <p><b>Dots</b> under “How sure is this?” are the max gusts from each weather model for the selected period. Dots close together mean the models agree.</p></div>
       <p><b>Bars</b> show the worst-case gust for each hour. The <b>line</b> across them is the likely gust, the middle of all models.</p>
       <p><b>Now, est.</b> means the center shows a model estimate. It shows a measured value when a weather station is within 6 miles.</p>
       <p><b>Colors</b> follow the Beaufort wind scale. It is defined for average wind, so for gusts it is only a guide.</p>
       <ul id="forces" class="forces"></ul>
     </div></details>
   </div>
-  <section class="install" id="install" aria-labelledby="installTitle">
-    <img src="icons/icon.svg" width="56" height="56" alt="">
-    <div>
-      <h2 id="installTitle">Put it on your home screen</h2>
+  <footer class="foot">
+    <p id="fresh" hidden><span id="windAt"></span> <span id="alertsAt"></span></p>
+    <p id="limits" class="limits" hidden>For general information only. Not for flying, boating or safety decisions. <a href="#terms">Disclaimer</a></p>
+    <p class="copyright">© 2026 Wind Bender (G4B05). All rights reserved.</p>
+  </footer>
+</main>
+
+<dialog id="menuDlg" aria-labelledby="menuTitle">
+  <div class="dlgHead"><h2 id="menuTitle">Menu</h2><button class="close" data-close>Close</button></div>
+  <div class="menu">
+    <label class="row">Wind speed unit<select id="unit"></select></label>
+    <label class="row">Theme<select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <button id="refresh" type="button" class="row"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5"/></svg><span id="refreshText">Refresh now</span></button>
+    <a class="row" href="https://docs.google.com/forms/d/e/1FAIpQLScmQLe2LhaE8HWJCf4yNIp506Ano9itZINFWaTOWx4WBsVwEw/viewform" target="_blank" rel="noopener"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 4h13A2.5 2.5 0 0 1 21 6.5v8a2.5 2.5 0 0 1-2.5 2.5H12l-5 4v-4H5.5A2.5 2.5 0 0 1 3 14.5v-8A2.5 2.5 0 0 1 5.5 4Z"/><path d="M8 8.7h8M8 12.3h5"/></svg><span>Send feedback<small>A short Google form, no account needed</small></span></a>
+    <button id="share" type="button" class="row"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.8"/><circle cx="17.5" cy="5.5" r="2.8"/><circle cx="17.5" cy="18.5" r="2.8"/><path d="m8.5 10.6 6.5-3.7M8.5 13.4l6.5 3.7"/></svg>Share this app</button>
+    <p id="shareMsg" class="quiet" role="status"></p>
+    <a class="row" href="https://ko-fi.com/windbender" target="_blank" rel="noopener"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h13V15a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5Z"/><path d="M17 11h1.2a2.6 2.6 0 0 1 0 5.2H17"/><path d="M8 3.5c-1 1.2 1 1.8 0 3M12.5 3.5c-1 1.2 1 1.8 0 3"/></svg><span>Buy me a coffee<small>It won’t change the wind, but it helps</small></span></a>
+    <details id="install" class="install">
+      <summary class="row"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/></svg>Put it on your home screen</summary>
       <p id="stepsIos"><b>iPhone or iPad:</b> open this page in Safari, tap Share <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7 12 2.8 16.5 7M8 10.5H5.5v10h13v-10H16"/></svg> and choose Add to Home Screen. If you don’t see Share, tap ••• first.</p>
       <p id="stepsAndroid"><b>Android:</b> open this page in Chrome, tap the ⋮ menu and choose Add to home screen or Install app.</p>
-    </div>
-  </section>
-  <section class="feedback" aria-labelledby="feedbackTitle">
-    <h2 id="feedbackTitle">Feedback</h2>
-    <p>Found a problem, or have an idea for a feature?</p>
-    <div class="feedbackLinks"><a href="https://docs.google.com/forms/d/e/1FAIpQLScmQLe2LhaE8HWJCf4yNIp506Ano9itZINFWaTOWx4WBsVwEw/viewform" target="_blank" rel="noopener"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 4h13A2.5 2.5 0 0 1 21 6.5v8a2.5 2.5 0 0 1-2.5 2.5H12l-5 4v-4H5.5A2.5 2.5 0 0 1 3 14.5v-8A2.5 2.5 0 0 1 5.5 4Z"/><path d="M8 8.7h8M8 12.3h5"/></svg>Send feedback</a></div>
-    <p class="quiet">Opens a short Google form. No account needed.</p>
-  </section>
-  <div class="share">
-    <button id="share" type="button"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.8"/><circle cx="17.5" cy="5.5" r="2.8"/><circle cx="17.5" cy="18.5" r="2.8"/><path d="m8.5 10.6 6.5-3.7M8.5 13.4l6.5 3.7"/></svg>Share this app</button>
-    <p id="shareMsg" class="quiet" role="status"></p>
-  </div>
-  <p class="tip"><a href="https://ko-fi.com/windbender" target="_blank" rel="noopener"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h13V15a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5Z"/><path d="M17 11h1.2a2.6 2.6 0 0 1 0 5.2H17"/><path d="M8 3.5c-1 1.2 1 1.8 0 3M12.5 3.5c-1 1.2 1 1.8 0 3"/></svg><span>Buy me a coffee</span></a><span class="quiet">It won’t change the wind, but it helps</span></p>
+    </details>
   <details class="terms" id="terms">
     <summary>Disclaimer</summary>
     <p><b>For general information only. Wind Bullseye is not a safety tool. Do not use it to plan or carry out flying, boating or anything else where people or property could be harmed.</b></p>
@@ -143,8 +144,9 @@
     <h3>Independent project</h3>
     <p>Wind Bullseye is not affiliated with or endorsed by the US National Weather Service, Open-Meteo or any other data provider.</p>
   </details>
-  <p class="copyright">© 2026 Wind Bender (G4B05). All rights reserved.</p>
-</main>
+  </div>
+</dialog>
+
 
 <dialog id="placeDlg" aria-labelledby="placeTitle">
   <div class="dlgHead"><h2 id="placeTitle">Places</h2>

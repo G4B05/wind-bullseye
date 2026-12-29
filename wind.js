@@ -269,13 +269,33 @@ export function verdict(days, shown = x => x) {
 }
 export const isCurrent = (obs, now) => Number.isFinite(obs?.speed) && now - obs.time <= OLDEST;
 
-// Do the models agree on a ring's max gust? 'lone' = one stands far above the rest, 'wide' = spread out.
+// Do the models agree on a ring's max gust? 'lone' = one stands far above the rest, 'wide' = 15 mph or
+// more apart, 'close' = within 8 mph, 'some' = in between.
 export function agreement(models) {
   if (models.length < 3) return null;
   const top = models.at(-1), next = models.at(-2);
   if (top - next >= 3.5) return 'lone';
-  return top - models[0] >= 6.7 ? 'wide' : 'close';
+  const apart = top - models[0];
+  return apart >= 6.7 ? 'wide' : apart < 3.6 ? 'close' : 'some';
 }
+
+// ---------- the answer in words ----------
+// 0 nothing strong, 1 strong gusts possible, 2 strong, 3 gale force, 4 storm force. By the likely gust,
+// so one pessimistic model alone can only make strong gusts "possible".
+export function outlook(likely, worst) {
+  const g = likely ?? worst;
+  return g >= 24.5 ? 4 : g >= 17.2 ? 3 : g >= STRONG ? 2 : worst >= STRONG ? 1 : 0;
+}
+// When, in words. Hours are local to the place, `days` is the number of midnights in between.
+export function whenWords(nowHour, days, hour, weekday) {
+  if (days === 0 && hour <= nowHour) return 'right now';
+  if (hour < 5) return days === 0 ? 'early this morning' : days === 1 ? 'overnight' : `early ${weekday}`;
+  const part = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
+  if (days === 0) return part === 'night' ? 'tonight' : `this ${part}`;
+  return `${days === 1 ? 'tomorrow' : weekday} ${part}`;
+}
+const WORDS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+export const directionWord = d => WORDS[Math.round((((d % 360) + 360) % 360) / 45) % 8];
 
 const RANK = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
 export const isWind = a => /wind|gale|storm warning|storm watch|hurricane|tropical|tornado|thunderstorm|small craft/i.test(a.event);
