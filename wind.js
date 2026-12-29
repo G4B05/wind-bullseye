@@ -186,6 +186,51 @@ export function buildBands(hourly, now) {
   return bands;
 }
 
+// The middle of the models: a typical expectation, where the highest is the worst case.
+export function median(sorted) {
+  const n = sorted.length;
+  return n ? (sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2 : null;
+}
+export const likelyGust = b => (b.models.length > 2 ? Math.max(b.avg, median(b.models)) : null);
+
+// Gusts hour by hour over the dial's 48 hours. Each entry covers `start` to one hour later.
+export function hourlyGusts(hourly, now) {
+  const first = Math.floor(now / HOUR) * HOUR, total = BAND_HOURS.reduce((a, b) => a + b, 0);
+  const index = new Map(hourly.time.map((t, i) => [t, i])), out = [];
+  for (let h = 1; h <= total; h++) {
+    const i = index.get(first + h * HOUR);
+    const high = i === undefined ? null : hourly.gust_high?.[i] ?? hourly.wind_gusts_10m[i];
+    if (high == null) break;
+    const all = (hourly.gust_models || []).map(s => s[i]).filter(x => x != null).sort((a, b) => a - b);
+    out.push({ start: first + (h - 1) * HOUR, high, likely: all.length > 2 ? median(all) : null });
+  }
+  return out;
+}
+
+// ---------- measured wind ----------
+export function distanceKm(aLat, aLon, bLat, bLon) {
+  const r = Math.PI / 180, x = (bLon - aLon) * r * Math.cos((aLat + bLat) / 2 * r), y = (bLat - aLat) * r;
+  return Math.hypot(x, y) * 6371;
+}
+// A station this close may speak for the place itself; a farther one is only shown by name.
+export const NEAR_KM = 10;
+const FAR_KM = 40, OLDEST = 90 * 60;
+const METERS_PER_SECOND = { 'wmoUnit:km_h-1': 1 / 3.6, 'wmoUnit:m_s-1': 1 };
+
+export const nearbyStations = (geojson, lat, lon) => geojson.features
+  .map(f => ({ id: f.properties.stationIdentifier, name: f.properties.name, km: distanceKm(lat, lon, f.geometry.coordinates[1], f.geometry.coordinates[0]) }))
+  .filter(s => s.km <= FAR_KM).sort((a, b) => a.km - b.km).slice(0, 6);
+
+// One reading in m/s, or null when it is old, rejected by quality control, or has no wind.
+export function parseObservation(o, now) {
+  const p = o?.properties || {}, time = Date.parse(p.timestamp) / 1000;
+  const read = q => (q?.value == null || /[XQ]/.test(q.qualityControl || '') || !METERS_PER_SECOND[q.unitCode] ? null : q.value * METERS_PER_SECOND[q.unitCode]);
+  const speed = read(p.windSpeed);
+  if (speed === null || !(now - time <= OLDEST) || time > now + 600) return null;
+  return { time, speed, gust: read(p.windGust), dir: speed > 0 ? p.windDirection?.value ?? null : null };
+}
+export const isCurrent = (obs, now) => Number.isFinite(obs?.speed) && now - obs.time <= OLDEST;
+
 // Do the models agree on a ring's max gust? 'lone' = one stands far above the rest, 'wide' = spread out.
 export function agreement(models) {
   if (models.length < 3) return null;
@@ -255,7 +300,7 @@ export function quietAngle(wedges) {
 }
 
 // Refresh policy, in seconds. Warnings can appear at any moment; forecast models change about hourly.
-const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400 };
+const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400, obs: 10 * 60 };
 const RETRY_AFTER = 60, RETRY_USUAL = 3600; // the history is optional and heavier to load
 // How old a check may be and still support the statement that no warning is in effect.
 export const ALL_CLEAR_AGE = 10 * 60;

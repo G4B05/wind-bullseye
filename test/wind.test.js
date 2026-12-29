@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -143,4 +143,41 @@ test('model gusts are kept per ring, and disagreement is named', () => {
   assert.equal(agreement([10, 12, 13]), 'close');
   assert.equal(agreement([10, 14, 17]), 'wide');
   assert.equal(agreement([10, 18]), null);
+});
+
+test('likely gust is the middle model, and never below the average wind', () => {
+  assert.equal(median([1, 2, 9]), 2);
+  assert.equal(median([1, 2, 4, 9]), 3);
+  assert.equal(median([]), null);
+  assert.equal(likelyGust({ avg: 5, models: [6, 8, 20] }), 8);
+  assert.equal(likelyGust({ avg: 9, models: [6, 8, 20] }), 9);
+  assert.equal(likelyGust({ avg: 5, models: [6, 20] }), null);
+});
+
+test('hourly gusts line up with the rings', () => {
+  const h = series(60, i => [5, 8 + (i === 7 ? 10 : 0), 90]), hours = hourlyGusts(h, T0 + 600);
+  assert.equal(hours.length, 48);
+  assert.equal(hours[0].start, T0);
+  const at = hours.find(x => x.high === 18), band = buildBands(h, T0 + 600).find(b => b.gust === 18);
+  assert.ok(at.start >= band.start && at.start + HOUR <= band.end);
+  assert.equal(at.start, h.time[7] - HOUR); // a stamp covers the hour before it
+  assert.equal(at.likely, null);
+});
+
+test('stations are sorted by distance and readings are checked', () => {
+  assert.ok(Math.abs(distanceKm(41, -87, 42, -87) - 111.2) < 0.5);
+  const f = (id, lat) => ({ geometry: { coordinates: [-87, lat] }, properties: { stationIdentifier: id, name: id } });
+  assert.deepEqual(nearbyStations({ features: [f('B', 41.2), f('far', 43), f('A', 41.05)] }, 41, -87).map(s => s.id), ['A', 'B']);
+  const now = Date.UTC(2026, 0, 1, 12) / 1000, q = (value, qualityControl = 'V', unitCode = 'wmoUnit:km_h-1') => ({ value, qualityControl, unitCode });
+  const obs = (p, min = 30) => ({ properties: { timestamp: new Date((now - min * 60) * 1000).toISOString(), windDirection: { value: 90 }, windGust: q(null), ...p } });
+  const good = parseObservation(obs({ windSpeed: q(36), windGust: q(54) }), now);
+  assert.deepEqual([good.speed, good.gust, good.dir], [10, 15, 90]);
+  assert.equal(parseObservation(obs({ windSpeed: q(0) }), now).dir, null);
+  assert.equal(parseObservation(obs({ windSpeed: q(null, 'Z') }), now), null);
+  assert.equal(parseObservation(obs({ windSpeed: q(36, 'X') }), now), null);
+  assert.equal(parseObservation(obs({ windSpeed: q(36, 'V', 'wmoUnit:other') }), now), null);
+  assert.equal(parseObservation(obs({ windSpeed: q(36) }, 200), now), null);
+  assert.equal(parseObservation({}, now), null);
+  assert.equal(isCurrent(good, now), true);
+  assert.equal(isCurrent({ at: now }, now), false);
 });

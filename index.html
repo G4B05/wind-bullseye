@@ -49,33 +49,42 @@
     <p>Pick a place to see which way the wind will blow, how hard, and when.</p>
     <div class="actions"><button id="emptyGps" class="primary">Use my location</button><button id="emptySearch">Search for a place</button></div>
     <p id="emptyMsg" role="status"></p>
+    <p class="quiet">For planning only. Not for flying, boating or safety decisions.</p>
   </section>
 
   <div id="forecast" class="forecast" hidden>
     <section class="dialBox" aria-label="Wind dial">
       <svg id="dial" viewBox="0 0 420 420" tabindex="0" role="slider" aria-label="Forecast period" aria-orientation="horizontal"></svg>
-      <button type="button" id="peak" class="peak"></button>
+      <svg id="strip" viewBox="0 0 366 86" aria-hidden="true"></svg>
+    </section>
+    <section class="readout" aria-live="polite">
+      <div class="whenRow"><p class="when" id="when"></p><span id="peakTag" class="peakTag">Peak</span><button id="toPeak" type="button" hidden>Show peak</button></div>
+      <div class="figures">
+        <p><span class="k">Average</span><span class="v" id="avg"></span></p>
+        <p id="likelyBox"><span class="k">Likely gust</span><span class="v" id="likely"></span></p>
+        <p><span class="k" id="gustLabel">Worst case</span><span class="v" id="gust"></span></p>
+        <p><span class="k" id="dirLabel">From</span><span class="v" id="dir"></span></p>
+      </div>
+      <p id="change"></p>
+      <div class="insights" id="insights"></div>
       <div class="legend">
         <div class="dots" id="dots" aria-hidden="true" hidden></div>
         <div class="scale" id="scale"></div>
       </div>
+      <p id="measured" class="measured" hidden></p>
     </section>
-    <section class="readout" aria-live="polite">
-      <p class="when" id="when"></p>
-      <div class="figures">
-        <p><span class="k">Average</span><span class="v" id="avg"></span><span class="force" id="avgName"></span></p>
-        <p><span class="k">Max gust</span><span class="v" id="gust"></span><span class="force" id="gustName"></span></p>
-        <p><span class="k">From</span><span class="v" id="dir"></span></p>
-      </div>
-      <p id="change"></p>
-      <div class="insights" id="insights"></div>
-      <p class="during" id="during"></p>
+    <p class="limits">For planning only. Not for flying, boating or safety decisions.</p>
+    <section class="periods">
+      <h2>All periods</h2>
+      <table><thead><tr><th scope="col">When</th><th scope="col">From</th><th scope="col">Avg</th><th scope="col">Gusts</th></tr></thead><tbody id="rows"></tbody></table>
+      <p class="source" id="source"></p>
     </section>
-    <section class="key" aria-labelledby="keyTitle">
-      <h2 id="keyTitle">How to read the dial</h2>
+    <details class="key">
+      <summary>How to read this</summary>
+      <div class="keyBody">
       <p>The center is now and the rim is 48 hours out. Wedges sit on the side the wind blows from.</p>
       <div class="sample"><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true" id="sample"></svg>
-        <p><b>Inner part</b> is average wind. <b>Outer edge</b> is the highest gust any model expects.</p></div>
+        <p><b>Inner part</b> is average wind. <b>Outer edge</b> is the worst-case gust, the highest any model expects.</p></div>
       <div class="sample"><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true"><circle cx="32" cy="17" r="14" class="thin t3"/><circle cx="32" cy="17" r="9" class="thin t1"/></svg>
         <p><b>Thin full ring</b> means no steady direction.</p></div>
       <div class="sample" id="tintKey"><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true"><rect x="8" y="5" width="48" height="24" rx="4" id="tintSample" class="tintFill"/></svg>
@@ -84,14 +93,11 @@
         <p><b>Band outside the rim</b> marks where strong wind usually comes from here at this time of year, based on the past ten years.</p></div>
       <div class="sample" id="dotsKey" hidden><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true" class="dotSample"><circle cx="14" cy="17" r="5"/><circle cx="25" cy="17" r="5"/><circle cx="50" cy="17" r="5"/></svg>
         <p><b>Dots above the scale</b> are the max gusts from each weather model for the selected period. Dots close together mean the models agree.</p></div>
+      <p><b>Bars</b> show the worst-case gust for each hour. The <b>line</b> across them is the likely gust, the middle of all models.</p>
+      <p><b>Now, est.</b> means the center shows a model estimate. It shows a measured value when a weather station is within 6 miles.</p>
       <p><b>Colors</b> follow the Beaufort wind scale. It is defined for average wind, so for gusts it is only a guide.</p>
       <ul id="forces" class="forces"></ul>
-    </section>
-    <section class="periods">
-      <h2>All periods</h2>
-      <table><thead><tr><th scope="col">When</th><th scope="col">From</th><th scope="col">Avg</th><th scope="col">Gust</th></tr></thead><tbody id="rows"></tbody></table>
-      <p class="source" id="source"></p>
-    </section>
+    </div></details>
   </div>
   <section class="install" id="install" aria-labelledby="installTitle">
     <img src="icons/icon.svg" width="56" height="56" alt="">
@@ -112,6 +118,12 @@
     <p id="shareMsg" class="quiet" role="status"></p>
   </div>
   <p class="tip"><a href="https://ko-fi.com/windbender" target="_blank" rel="noopener"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h13V15a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5Z"/><path d="M17 11h1.2a2.6 2.6 0 0 1 0 5.2H17"/><path d="M8 3.5c-1 1.2 1 1.8 0 3M12.5 3.5c-1 1.2 1 1.8 0 3"/></svg><span>Buy me a coffee</span></a><span class="quiet">It won’t change the wind, but it helps</span></p>
+  <details class="terms">
+    <summary>Disclaimer</summary>
+    <p>Wind Bullseye is a free hobby project for general information only. Forecasts, warnings and measurements come from other services and can be wrong, late, incomplete or unavailable. Wind at your exact spot can be much stronger than shown.</p>
+    <p>Do not use it for flying of any kind, including paragliding, hang gliding and drones, or for boating, climbing, burning, work at height, or any decision where people or property could be harmed. Use official sources and qualified advice for those, and always follow official warnings and local authorities.</p>
+    <p>The app is provided “as is”, without warranties of any kind. You use it at your own risk. To the extent the law allows, its maker is not liable for any loss, damage or injury that comes from using it or relying on it.</p>
+  </details>
 </main>
 
 <dialog id="placeDlg" aria-labelledby="placeTitle">

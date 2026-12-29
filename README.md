@@ -14,6 +14,8 @@ Deploy by copying the folder to any HTTPS host. Installing and location access n
 
 - **Since yesterday**: a change of 5 mph or more in max gust is noted, comparing the same hours and models with forecasts made about a day ago. ECMWF is not in that archive, so it is left out of the comparison.
 - **Band outside the rim**: where strong wind (gusts of 25 mph or more) usually comes from, using the 61 days around today's date in the past ten years at that spot. There can be more than one band, or none if strong wind is rare or comes from everywhere. Shown only when such gusts are forecast.
+- **Bars under the dial**: worst-case gust (highest model) for each of the 48 hours; the line is the likely gust (median of the models).
+- **Measured wind**: the nearest US station with a valid reading under 90 minutes old. Within 10 km it replaces the estimate in the center; farther away, up to 40 km, it is only listed with its name and distance.
 - **Dots above the scale**: each model's max gust for the selected period, also only when strong gusts are forecast.
 
 ## Updating
@@ -33,4 +35,4 @@ On first run the app asks for the visitor's location. Places and settings stay i
 - Forecast and place search: Open-Meteo, worldwide. Its free tier is for non-commercial use.
 - Warnings: US National Weather Service, United States and its waters only.
 
-The app is a planning aid and does not replace official forecasts.
+The app is a planning aid. It does not replace official forecasts and is not for flying, boating or safety decisions. It is provided as is, without warranty; see the disclaimer in the app.

@@ -1,4 +1,4 @@
-import { STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -19,6 +19,7 @@ const state = {
   place: store.get('place', null), places: store.get('recents', []),
   unit: store.get('unit', region === 'US' || region === 'GB' ? 'mph' : 'kmh'),
   bands: [], live: [], sel: 0,
+  picked: false, // false: show the peak period; true: the reader chose one
   // Everything about the open place lives in its own entry, so places can never mix.
   get entry() { return this.place ? entryOf(this.place) : {}; },
   get data() { return this.entry.data; },
@@ -34,7 +35,7 @@ const entries = store.get('cache', {});
 const entryOf = p => (entries[keyOf(p)] ??= {});
 function saveEntries() {
   const keep = new Set([state.place, ...state.places].filter(Boolean).map(keyOf)), out = {};
-  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend, usual: entries[k].usual };
+  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend, usual: entries[k].usual, stations: entries[k].stations, obs: entries[k].obs };
   store.set('cache', out);
 }
 if (state.place && !state.places.some(p => samePlace(p, state.place))) state.places.push(state.place);
@@ -80,6 +81,18 @@ async function fetchUsual(p) {
   return { ...usualDirections(years), at: nowS() };
 }
 
+// The nearest station with a recent, valid wind reading. United States only.
+async function fetchObs(p) {
+  const e = entryOf(p);
+  if (!e.stations) {
+    try { e.stations = nearbyStations(await getJSON(`https://api.weather.gov/points/${p.lat},${p.lon}/stations`), p.lat, p.lon); }
+    catch (err) { if (err.status !== 404 && err.status !== 400) throw err; e.stations = []; } // not covered
+  }
+  const all = await Promise.all(e.stations.map(s => getJSON(`https://api.weather.gov/stations/${s.id}/observations/latest`).then(o => parseObservation(o, nowS()), () => null)));
+  const i = all.findIndex(Boolean);
+  return i < 0 ? { at: nowS() } : { ...all[i], name: e.stations[i].name, km: e.stations[i].km, at: nowS() };
+}
+
 async function fetchAlerts(p) {
   try {
     const list = parseAlerts(await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat},${p.lon}`));
@@ -98,7 +111,7 @@ async function load(p, kind) {
   e[busy] = true;
   if (samePlace(p, state.place)) render();
   try {
-    const got = await (wind ? fetchWind(p) : trend ? fetchTrend(p) : kind === 'usual' ? fetchUsual(p) : fetchAlerts(p));
+    const got = await (wind ? fetchWind(p) : trend ? fetchTrend(p) : kind === 'usual' ? fetchUsual(p) : kind === 'obs' ? fetchObs(p) : fetchAlerts(p));
     if (wind) {
       // Other models missing this time: keep their last gusts rather than let the peak drop, and retry soon.
       const old = e.data?.hourly;
@@ -110,7 +123,7 @@ async function load(p, kind) {
       }
       e.windRetry = got.partial ? nowS() : 0;
       e.data = got;
-    } else if (trend || kind === 'usual') e[kind] = got;
+    } else if (trend || kind === 'usual' || kind === 'obs') e[kind] = got;
     else e.alerts = got;
     e[failed] = 0;
   } catch {
@@ -134,6 +147,7 @@ function refresh(now = false) {
   const old = e.data?.models > 1 && !e.data.hourly.gust_models;
   if (now || isDue('wind', old ? 0 : e.data?.at, e.windFailed || e.windRetry, nowS())) load(p, 'wind');
   if (now || isDue('alerts', e.alerts?.at, e.alertsFailed, nowS())) load(p, 'alerts');
+  if (now || isDue('obs', e.obs?.at, e.obsFailed, nowS())) load(p, 'obs');
   if (isDue('trend', e.trend?.at, e.trendFailed, nowS())) load(p, 'trend'); // optional: silent when unavailable
   if (isWindy(p) && isDue('usual', e.usual?.at, e.usualFailed, nowS())) load(p, 'usual');
   if (p.unnamed) nameIt(p);
@@ -160,7 +174,7 @@ function choose(p) {
   const known = state.places.find(x => samePlace(x, p));
   if (!known) state.places.push(p);
   state.place = known || p;
-  state.sel = 0;
+  state.picked = false;
   savePlaces();
   if ($('placeDlg').open) $('placeDlg').close();
   scrollTo(0, 0);
@@ -173,7 +187,7 @@ function removePlace(p) {
   const at = state.places.findIndex(x => samePlace(x, p)), wasOpen = samePlace(p, state.place);
   if (at < 0) return;
   state.places.splice(at, 1);
-  if (wasOpen) { state.place = state.places[Math.min(at, state.places.length - 1)] || null; state.sel = 0; }
+  if (wasOpen) { state.place = state.places[Math.min(at, state.places.length - 1)] || null; state.picked = false; }
   savePlaces(); saveEntries(); refresh(); render();
   return () => { // undo
     syncPlaces();
@@ -300,12 +314,14 @@ function drawDial() {
   // "Now" is only true of a recent reading; otherwise show the first forecast hour.
   const cur = state.data.current, fresh = cur && Math.abs(nowS() - cur.time) < 5400;
   const b0 = state.bands[0];
-  const nowWind = fresh ? { s: cur.wind_speed_10m, d: cur.wind_direction_10m } : b0 && { s: b0.avg, d: b0.mean };
+  // A station close by is the best answer; otherwise the model's value, marked as an estimate.
+  const obs = state.entry.obs, near = isCurrent(obs, nowS()) && obs.km <= NEAR_KM;
+  const nowWind = near ? { s: obs.speed, d: obs.dir } : fresh ? { s: cur.wind_speed_10m, d: cur.wind_direction_10m } : b0 && { s: b0.avg, d: b0.mean };
   if (nowWind) {
-    d.append(svg('text', { x: C, y: C - 13, 'text-anchor': 'middle', 'font-size': 10 }, 'Now'));
+    d.append(svg('text', { x: C, y: C - 13, 'text-anchor': 'middle', 'font-size': 10 }, near ? 'Now' : 'Now, est.'));
     d.append(svg('text', { x: C, y: C + 9, 'text-anchor': 'middle', 'font-size': 23, 'font-weight': 700 }, sp(nowWind.s)));
     d.append(svg('text', { x: C, y: C + 22, 'text-anchor': 'middle', 'font-size': 10 }, unitLabel()));
-    if (nowWind.s >= 0.5) d.append(svg('path', { d: `M${C - 6} ${C - R0 + 1}L${C + 6} ${C - R0 + 1}L${C} ${C - R0 + 11}Z`, class: 'arrow', transform: `rotate(${nowWind.d} ${C} ${C})` }));
+    if (nowWind.s >= 0.5 && nowWind.d != null) d.append(svg('path', { d: `M${C - 6} ${C - R0 + 1}L${C + 6} ${C - R0 + 1}L${C} ${C - R0 + 11}Z`, class: 'arrow', transform: `rotate(${nowWind.d} ${C} ${C})` }));
   }
 }
 
@@ -333,24 +349,57 @@ function drawDots(b) {
 }
 
 function modelNote(b) {
-  const n = b.models.length, lone = agreement(b.models) === 'lone', u = unitLabel();
+  const n = b.models.length, kind = agreement(b.models), u = unitLabel();
   const range = (a, z) => (sp(a) === sp(z) ? `${sp(a)} ${u}` : `${sp(a)}–${sp(z)} ${u}`);
-  if (lone) return [el('b', { textContent: `Only one of ${n} models expects ${sp(b.models.at(-1))} ${u}` }), ` The others say ${range(b.models[0], b.models.at(-2))}`];
-  if (agreement(b.models) === 'wide') return [el('b', { textContent: 'Models disagree' }), ` ${n} models say ${range(b.models[0], b.models.at(-1))}`];
-  return [el('b', { textContent: 'Models agree' }), ` ${n} models say ${range(b.models[0], b.models.at(-1))}`];
+  if (kind === 'lone') return [el('b', { textContent: `Only one of ${n} models expects ${sp(b.models.at(-1))}` }), `, the others ${range(b.models[0], b.models.at(-2)).replace(' ' + u, '')}`];
+  return [el('b', { textContent: kind === 'wide' ? 'Models disagree' : 'Models agree' }), `: ${n} of them say ${range(b.models[0], b.models.at(-1))}`];
 }
 
 function unusualNote(b) {
   const u = state.entry.usual;
   if (!usualArcs().length || b.variable || b.gust < STRONG || !isUnusual(u, b.mean)) return null;
-  return [el('b', { textContent: 'Not the usual direction for strong wind' }), ` At this time of year, ${Math.round(u.share * 100)}% of it comes from ${u.arcs.map(arcName).join(' or ')}`];
+  return [el('b', { textContent: 'Unusual direction' }), `: strong wind is usually from ${u.arcs.map(arcName).join(' or ')}`];
 }
 
-function drawPeak() {
-  const peak = state.bands.reduce((m, b, i) => (b.gust > state.bands[m].gust ? i : m), 0), b = state.bands[peak];
-  $('peak').replaceChildren('Peak gust ', el('b', { textContent: `${sp(b.gust)} ${unitLabel()}` }), `, ${span(b.start, b.end)}`);
-  $('peak').append(...changeBadge(b));
-  $('peak').onclick = () => select(peak);
+const peakIndex = () => state.bands.reduce((m, b, i) => (b.gust > state.bands[m].gust ? i : m), 0);
+
+// 48 hours of gusts on an even time axis: the dial shows from where, this shows exactly when.
+const SW = 366, SH = 86, TOP = 16, BASE = 68;
+const stripStart = () => Math.floor(nowS() / 3600) * 3600;
+function drawStrip() {
+  const s = $('strip'), hours = hourlyGusts(state.data.hourly, nowS()), t0 = stripStart(), x = t => Math.max(0, Math.min(SW, (t - t0) / 3600 * SW / 48));
+  s.replaceChildren();
+  if (!hours.length) return;
+  for (const a of state.live.filter(isWind)) {
+    const from = x(a.start ?? t0), to = x(a.end ?? t0 + 48 * 3600);
+    if (to > from) s.append(svg('rect', { x: from, y: 0, width: to - from, height: BASE, class: 'tintBlock ' + level(a.severity) }));
+  }
+  s.append(svg('rect', { id: 'stripSel', y: 0, height: BASE, class: 'stripSel' }));
+  const top = Math.max(STRONG, ...hours.map(h => h.high)), y = v => BASE - v / top * (BASE - TOP), w = SW / 48;
+  hours.forEach(h => s.append(svg('rect', { x: x(h.start) + .4, y: y(h.high), width: w - .8, height: BASE - y(h.high), class: 's' + stepOf(h.high, state.unit) })));
+  let d = '';
+  for (const h of hours) d += h.likely === null ? '' : `${d ? 'L' : 'M'}${x(h.start).toFixed(1)} ${y(h.likely).toFixed(1)}H${(x(h.start) + w).toFixed(1)}`;
+  if (d) s.append(svg('path', { d, class: 'likelyHalo' }), svg('path', { d, class: 'likely' }));
+  s.append(svg('line', { x1: 0, x2: SW, y1: BASE, y2: BASE, class: 'base' }));
+  for (const h of hours) {
+    const hour = +new Intl.DateTimeFormat('en-US', { timeZone: tz(), hour: 'numeric', hourCycle: 'h23' }).format(h.start * 1000);
+    if (hour % 6) continue;
+    const at = x(h.start);
+    s.append(svg('line', { x1: at, x2: at, y1: BASE, y2: BASE + 4, class: 'base' }));
+    if (at > 12 && at < SW - 14) s.append(svg('text', { x: at, y: SH - 3, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': hour ? 400 : 700 }, hour ? clock(h.start) : day(h.start)));
+  }
+  const p = hours.reduce((a, b) => (b.high > a.high ? b : a)), px = x(p.start) + w / 2, side = px < 60 ? 'start' : px > SW - 60 ? 'end' : 'middle';
+  s.append(svg('text', { x: side === 'start' ? Math.max(0, px - 4) : side === 'end' ? Math.min(SW, px + 4) : px, y: TOP - 5, 'text-anchor': side, 'font-size': 12, 'font-weight': 700 }, `${sp(p.high)} ${unitLabel()} at ${clock(p.start)}`));
+}
+
+function drawMeasured() {
+  const o = state.entry.obs, box = $('measured');
+  box.hidden = !isCurrent(o, nowS());
+  if (box.hidden) return;
+  const miles = state.unit === 'mph' || state.unit === 'kn', far = Math.max(1, Math.round(miles ? o.km / 1.609 : o.km));
+  const name = o.name === o.name.toUpperCase() ? o.name.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()) : o.name;
+  const calm = o.speed < 0.3, wind = calm ? 'calm' : `${o.dir == null ? '' : compass(o.dir) + ' '}${sp(o.speed)} ${unitLabel()}${o.gust && sp(o.gust) > sp(o.speed) ? `, gusts ${sp(o.gust)}` : ''}`;
+  box.replaceChildren(el('b', { textContent: `Measured: ${wind}` }), ` at ${name}, ${far} ${miles ? 'mi' : 'km'} away, ${Math.max(1, Math.round((nowS() - o.time) / 60))} min ago`);
 }
 
 function drawKey() {
@@ -380,24 +429,29 @@ function select(i) {
   state.sel = i = Math.max(0, Math.min(state.bands.length - 1, i));
   const b = state.bands[i];
   $('selG').replaceChildren(svg('circle', { cx: C, cy: C, r: rAt(i + .5), 'stroke-width': rAt(1) - rAt(0), class: 'selRing' }));
+  const peak = peakIndex();
   $('when').textContent = span(b.start, b.end);
-  const fig = (id, v, u) => $(id).replaceChildren(String(v), ...(u ? [el('small', { textContent: u })] : []));
-  fig('avg', sp(b.avg), unitLabel()); fig('gust', sp(b.gust), unitLabel());
-  $('avgName').textContent = forceName(b.avg, state.unit); $('gustName').textContent = forceName(b.gust, state.unit);
-  fig('dir', from(b), b.variable ? '' : `${Math.round(b.mean) % 360}°`);
-  const on = alertsDuring(state.live, b.start, b.end);
-  const notes = [...new Set(on.map(a => a.event + (a.gust ? `: gusts up to ${sp(a.gust)} ${unitLabel()} possible in the alert area` : ' in effect')))];
+  $('peakTag').hidden = i !== peak; $('toPeak').hidden = i === peak;
+  const w = SW / 48;
+  if ($('stripSel')) { $('stripSel').setAttribute('x', b.offset * w); $('stripSel').setAttribute('width', b.hours * w); }
+  const likely = likelyGust(b);
+  $('avg').replaceChildren(String(sp(b.avg)), el('small', { textContent: unitLabel() })); $('gust').textContent = sp(b.gust); $('dir').textContent = b.variable ? 'Var.' : from(b);
+  $('likelyBox').hidden = likely === null;
+  if (likely !== null) $('likely').textContent = sp(likely);
+  $('gustLabel').textContent = likely === null ? 'Max gust' : 'Worst case';
+  $('dirLabel').textContent = b.variable ? 'From' : `From ${Math.round(b.mean) % 360}°`;
   const insights = [unusualNote(b), windy(state.bands) && b.models.length > 2 ? modelNote(b) : null].filter(Boolean);
   drawDots(b);
-  if (!(windy(state.bands) && b.models.length > 2) && state.data.models > 1 && sp(b.gust) > sp(b.localGust)) notes.unshift(`Highest of ${state.data.models} models, the local one says ${sp(b.localGust)} ${unitLabel()}`);
   $('change').replaceChildren(...changeBadge(b));
   $('insights').replaceChildren(...insights.map(parts => el('p', {}, ...parts)));
-  $('during').replaceChildren(...notes.map(n => el('span', { textContent: n })));
   [...$('rows').children].forEach((r, k) => { r.classList.toggle('on', k === i); r.querySelector('button').setAttribute('aria-pressed', k === i); });
   const d = $('dial');
   d.setAttribute('aria-valuemin', 1); d.setAttribute('aria-valuemax', state.bands.length); d.setAttribute('aria-valuenow', i + 1);
-  d.setAttribute('aria-valuetext', `${span(b.start, b.end)}, from ${from(b)}, average ${sp(b.avg)} ${unitLabel()}, ${forceName(b.avg, state.unit)}, gusts to ${sp(b.gust)}, ${forceName(b.gust, state.unit)}`);
+  d.setAttribute('aria-valuetext', `${span(b.start, b.end)}, from ${from(b)}, average ${sp(b.avg)} ${unitLabel()}, ${forceName(b.avg, state.unit)}, ${likely === null ? '' : `likely gusts ${sp(likely)}, `}gusts up to ${sp(b.gust)}`);
 }
+
+// A period the reader chose stays open through refreshes; otherwise the peak is shown.
+const pickPeriod = i => { state.picked = true; select(i); };
 
 function drawRows() {
   const swatch = v => { const s = svg('svg', { 'aria-hidden': 'true' }); s.append(svg('rect', { width: 10, height: 10, rx: 2, class: 'w s' + stepOf(v, state.unit) })); return el('span', { className: 'sw' }, s); };
@@ -406,8 +460,8 @@ function drawRows() {
       el('td', {}, el('button', { type: 'button', textContent: span(b.start, b.end) })),
       el('td', { textContent: b.variable ? 'Var.' : from(b) }),
       el('td', {}, swatch(b.avg), String(sp(b.avg))),
-      el('td', {}, swatch(b.gust), String(sp(b.gust))));
-    tr.onclick = () => select(i);
+      el('td', {}, swatch(b.gust), likelyGust(b) === null || sp(likelyGust(b)) === sp(b.gust) ? String(sp(b.gust)) : `${sp(likelyGust(b))}–${sp(b.gust)}`));
+    tr.onclick = () => pickPeriod(i);
     return tr;
   }));
 }
@@ -430,10 +484,8 @@ function drawAlerts() {
     const icon = svg('svg', { width: 28, height: 28, viewBox: '0 0 28 28', 'aria-hidden': 'true' });
     icon.append(svg('path', { d: 'M14 4 25 24H3Z' }), svg('path', { d: 'M14 11v6M14 20.6v.1' }));
     const btn = el('button', { type: 'button', className: 'banner ' + level(top.severity) }, icon,
-      el('span', {}, el('b', { textContent: top.event }),
-        ...(top.gust ? [el('small', { textContent: `Gusts up to ${sp(top.gust)} ${unitLabel()} possible` })] : []),
-        el('small', { textContent: phase(top) }),
-        ...(more ? [el('small', { textContent: `and ${more} more: ${[...new Set(state.live.slice(1).map(x => x.event))].join(', ')}` })] : []),
+      el('span', {}, el('b', { textContent: top.event + (more ? ` + ${more} more` : '') }),
+        el('small', { textContent: (top.gust ? `Gusts up to ${sp(top.gust)} ${unitLabel()}, ` : '') + (top.gust ? phase(top).replace(/^In effect /, '').replace(/^S/, 's') : phase(top)) }),
         ...(e.alertsFailed ? [el('small', { textContent: `Could not check for changes since ${fetched(a.at)}` })] : [])),
       el('span', { className: 'more', textContent: 'Details' }));
     btn.setAttribute('aria-haspopup', 'dialog');
@@ -480,15 +532,15 @@ function render() {
   $('notice').hidden = !note; $('notice').textContent = note;
   $('forecast').hidden = !p || !state.bands.length;
   if (!state.bands.length) return;
-  drawDial(); drawPeak(); drawRows(); drawKey(); select(state.sel);
-  $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Max gust is the highest of ${state.data.models} models.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} ${state.entry.trend ? 'Changes since yesterday compare gusts with forecasts made about a day ago. ' : ''}Times are local to the place.`);
+  drawDial(); drawStrip(); drawMeasured(); drawRows(); drawKey(); select(state.picked ? state.sel : peakIndex());
+  $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Worst case is the highest of ${state.data.models} models, likely is the middle one.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} ${isCurrent(state.entry.obs, nowS()) ? 'Measured wind from the US National Weather Service. ' : ''}${state.entry.trend ? 'Changes since yesterday compare gusts with forecasts made about a day ago. ' : ''}Times are local to the place.`);
 }
 
 function drawFreshness() {
   const e = state.entry, busy = !!(e.windBusy || e.alertsBusy);
   $('fresh').hidden = !state.place;
-  $('windAt').textContent = e.data ? `Forecast updated ${fetched(e.data.at)}` : 'No forecast yet';
-  $('alertsAt').textContent = !e.alerts ? 'Warnings not checked yet' : e.alerts.covered ? `Warnings checked ${fetched(e.alerts.at)}` : '';
+  $('windAt').textContent = e.data ? `Forecast ${fetched(e.data.at)}` : 'No forecast yet';
+  $('alertsAt').textContent = !e.alerts ? 'Warnings not checked yet' : e.alerts.covered ? `Warnings ${fetched(e.alerts.at)}` : '';
   $('refresh').classList.toggle('busy', busy);
   $('refresh').setAttribute('aria-disabled', busy);
   $('refreshText').textContent = busy ? 'Updating' : 'Refresh';
@@ -527,13 +579,19 @@ function pick(e) {
   const r = dial.getBoundingClientRect(), k = dial.viewBox.baseVal.width / r.width;
   const q = Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) * k; // the dial is centered in its box
   if (q > R1 + 6) return;
-  select(Math.floor((q - R0) / ((R1 - R0) / RINGS)));
+  pickPeriod(Math.floor((q - R0) / ((R1 - R0) / RINGS)));
 }
+$('strip').addEventListener('pointerdown', e => {
+  const r = $('strip').getBoundingClientRect(), hour = (e.clientX - r.left) / r.width * 48;
+  const i = state.bands.findIndex(b => hour < b.offset + b.hours);
+  if (i >= 0) pickPeriod(i);
+});
+$('toPeak').onclick = () => { state.picked = false; select(peakIndex()); };
 dial.addEventListener('pointerdown', pick);
 dial.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) pick(e); });
 dial.addEventListener('keydown', e => {
   const to = { ArrowRight: state.sel + 1, ArrowUp: state.sel + 1, ArrowLeft: state.sel - 1, ArrowDown: state.sel - 1, Home: 0, End: 99 }[e.key];
-  if (to !== undefined) { e.preventDefault(); select(to); }
+  if (to !== undefined) { e.preventDefault(); pickPeriod(to); }
 });
 
 // ---------- place picker ----------
