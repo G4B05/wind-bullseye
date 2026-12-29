@@ -126,18 +126,22 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-c
 .dots{position:relative;height:15px}
 .dots i{position:absolute;bottom:3px;width:10px;height:10px;margin-left:-6.5px;border-radius:50%;background:var(--ink);border:1.5px solid var(--bg);box-sizing:content-box}
 .dotSample{fill:var(--ink)}
-.answer h1{font-size:1.375rem;line-height:1.2;text-wrap:balance}
-.answer p{margin-top:3px}
-.answer .caution{font-weight:700;font-size:.9375rem}
+.answer h1{font-size:.9375rem;line-height:1.3}
+#answerBtn{position:relative;display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:26px;padding:2px 0;border:0;border-radius:0;background:none;text-align:left;font-weight:700}
+#answerBtn::before{content:"";position:absolute;inset:-12px 0 -6px} /* a finger-sized target without the height */
+.answer p{font-size:.875rem;margin-bottom:4px}
+.answer .caution{font-weight:700}
 .fold{border-top:1px solid var(--line)}
 .fold>summary{padding:10px 0;list-style:none;display:grid;grid-template-columns:1fr 14px;gap:0 12px;align-items:center;font-weight:400}
 .fold>summary::-webkit-details-marker{display:none}
 .fold h2{margin:0;font-size:1rem}
 #sureBtn{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;border-radius:0;background:none;padding:10px 0;text-align:left}
 #sure>.notes{padding-bottom:10px}
-.fold>summary::after,#sureBtn::after{content:"";grid-column:2;grid-row:1;width:9px;height:9px;border:solid var(--mute);border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}
-#sureBtn::after{flex:none;margin-right:5px}
-.fold[open]>summary::after,#sureBtn[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+.fold>summary::after,#sureBtn::after,#answerBtn::after{content:"";grid-column:2;grid-row:1;width:9px;height:9px;border:solid var(--mute);border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}
+#sureBtn::after,#answerBtn::after{flex:none;margin-right:5px}
+#sureBtn:disabled{cursor:auto;color:inherit}#sureBtn:disabled::after{display:none}
+#sureMore>.quiet{margin-bottom:4px}
+.fold[open]>summary::after,#sureBtn[aria-expanded=true]::after,#answerBtn[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
 .foldTitle{font-weight:700}
 .fold[open]{padding-bottom:12px}
 .foot{margin-top:20px;border-top:1px solid var(--line);padding-top:12px;display:grid;gap:6px;font-size:.8125rem;color:var(--mute)}
@@ -148,7 +152,10 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-c
 .menu>.row:first-child{border-top:0}
 .menu select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 10px}
 .menu svg{flex:none}
+.menu .feedback{margin:10px 0;padding:10px 14px;border:0;border-radius:8px;background:var(--accent);color:var(--onAccent);font-weight:700}
+.menu .feedback+.row{border-top:0}
 .menu small{display:block;font-size:.875rem;color:var(--mute)}
+.menu .feedback small{color:inherit;font-weight:400}
 .menu #shareMsg:empty{display:none}
 .menu #shareMsg{overflow-wrap:anywhere;padding-bottom:8px}
 .install p{padding:0 0 10px 36px}.install p svg{vertical-align:-3px}
@@ -185,6 +192,8 @@ dialog{border:0;border-radius:12px;background:var(--bg);color:var(--ink);width:m
 /* Pinned to the top: a centered dialog moves when the keyboard or the results change its height. */
 #placeDlg{margin-top:calc(env(safe-area-inset-top) + 60px);max-height:calc(100dvh - env(safe-area-inset-top) - 76px)}
 dialog::backdrop{background:rgb(5 20 24/.55)}
+#menuDlg::backdrop{background:rgb(5 20 24/.8)}
+.locked{overflow:hidden}
 .dlgHead{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0 10px;z-index:1}
 .dlgHead h2{font-size:1.25rem}
 .searchRow{display:flex;gap:8px;margin:6px 0 12px}
@@ -234,6 +243,14 @@ dialog::backdrop{background:rgb(5 20 24/.55)}
   th,td{padding-left:4px;padding-right:4px}
   .v{font-size:1.5rem}
   .banner{column-gap:8px;padding:8px 10px}
+}
+@media (max-width:899px){
+  .locked body{position:fixed;top:var(--pageY);left:0;right:0}
+}
+@media (max-width:640px){
+  /* On a phone the menu is a page of its own, with nothing behind it. */
+  #menuDlg{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border-radius:0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+  #menuDlg .dlgHead{padding-top:calc(14px + env(safe-area-inset-top))}
 }
 @media (max-width:480px){
   .banner small,.notes p,.measured,.limits{font-size:.8125rem}

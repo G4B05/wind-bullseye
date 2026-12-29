@@ -26,13 +26,16 @@
 <body>
 <header>
   <button id="place" class="place" aria-haspopup="dialog"><span id="placeName">Choose a place</span><svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5"/></svg></button>
+  <div class="tools">
+  <button id="refresh" type="button" class="icon" hidden><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5"/></svg><span id="refreshText" class="sr">Refresh</span></button>
   <button id="menuBtn" class="icon" type="button" aria-label="Menu" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" class="dotsIcon"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+  </div>
 </header>
 <main>
   <div class="status">
     <div id="update" class="update" role="status" hidden><span>A new version is ready</span><button id="updateBtn" class="primary">Update</button></div>
     <p id="notice" class="notice" role="status" hidden></p>
-    <section id="answer" class="answer" hidden><h1 id="answerTitle"></h1><p id="answerText"></p><p id="caution" class="caution" hidden></p></section>
+    <section id="answer" class="answer" hidden><h1><button id="answerBtn" type="button" aria-expanded="false" aria-controls="answerText"><span id="answerTitle"></span></button></h1><p id="answerText" hidden></p><p id="caution" class="caution" hidden></p></section>
     <div id="alerts" aria-live="polite"></div>
   </div>
 
@@ -59,6 +62,7 @@
         <p><span class="k">Average</span><span class="v" id="avg"></span></p>
       </div>
       <div class="legend">
+        <div class="dots" id="dots" aria-hidden="true" hidden></div>
         <div class="scale"></div>
       </div>
       <p id="measured" class="measured" hidden></p>
@@ -67,11 +71,7 @@
       <h2><button id="sureBtn" type="button" class="foldTitle" aria-expanded="false" aria-controls="sureMore">How sure is this?</button></h2>
       <div class="notes" id="notes"></div>
       <div id="sureMore" hidden>
-      <div id="models" hidden>
-        <p class="quiet">Highest gust in each weather model for this period</p>
-        <div class="dots" id="dots" aria-hidden="true"></div>
-        <div class="scale" aria-hidden="true"></div>
-      </div>
+      <p id="models" class="quiet" hidden>Each dot above the color bar is the highest gust in one weather model for this period.</p>
       <div class="notes" id="unusual"></div>
     <section id="check" class="check" hidden>
       <h2>How good was the forecast?</h2>
@@ -99,7 +99,7 @@
       <div class="sample" id="usualKey" hidden><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true"><path d="M8 11Q32 27 56 11L60 20Q32 38 4 20Z" class="usual"/></svg>
         <p><b>Band outside the rim</b> marks where strong wind usually comes from here at this time of year, based on the past ten years.</p></div>
       <div class="sample" id="dotsKey" hidden><svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true" class="dotSample"><circle cx="14" cy="17" r="5"/><circle cx="25" cy="17" r="5"/><circle cx="50" cy="17" r="5"/></svg>
-        <p><b>Dots</b> under “How sure is this?” are the max gusts from each weather model for the selected period. Dots close together mean the models agree.</p></div>
+        <p><b>Dots above the color bar</b> are the max gusts from each weather model for the selected period. Dots close together mean the models agree.</p></div>
       <p><b>Bars</b> show the worst-case gust for each hour. The <b>line</b> across them is the likely gust, the middle of all models.</p>
       <p><b>Now, est.</b> means the center shows a model estimate. It shows a measured value when a weather station is within 6 miles.</p>
       <p><b>Colors</b> follow the Beaufort wind scale. It is defined for average wind, so for gusts it is only a guide.</p>
@@ -119,8 +119,7 @@
   <div class="menu">
     <label class="row">Wind speed unit<select id="unit"></select></label>
     <label class="row">Theme<select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-    <button id="refresh" type="button" class="row"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5"/></svg><span id="refreshText">Refresh now</span></button>
-    <a class="row" href="https://docs.google.com/forms/d/e/1FAIpQLScmQLe2LhaE8HWJCf4yNIp506Ano9itZINFWaTOWx4WBsVwEw/viewform" target="_blank" rel="noopener"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 4h13A2.5 2.5 0 0 1 21 6.5v8a2.5 2.5 0 0 1-2.5 2.5H12l-5 4v-4H5.5A2.5 2.5 0 0 1 3 14.5v-8A2.5 2.5 0 0 1 5.5 4Z"/><path d="M8 8.7h8M8 12.3h5"/></svg><span>Send feedback<small>A short Google form, no account needed</small></span></a>
+    <a class="row feedback" href="https://docs.google.com/forms/d/e/1FAIpQLScmQLe2LhaE8HWJCf4yNIp506Ano9itZINFWaTOWx4WBsVwEw/viewform" target="_blank" rel="noopener"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 4h13A2.5 2.5 0 0 1 21 6.5v8a2.5 2.5 0 0 1-2.5 2.5H12l-5 4v-4H5.5A2.5 2.5 0 0 1 3 14.5v-8A2.5 2.5 0 0 1 5.5 4Z"/><path d="M8 8.7h8M8 12.3h5"/></svg><span>Send feedback<small>A short Google form, no account needed</small></span></a>
     <button id="share" type="button" class="row"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.8"/><circle cx="17.5" cy="5.5" r="2.8"/><circle cx="17.5" cy="18.5" r="2.8"/><path d="m8.5 10.6 6.5-3.7M8.5 13.4l6.5 3.7"/></svg>Share this app</button>
     <p id="shareMsg" class="quiet" role="status"></p>
     <a class="row" href="https://ko-fi.com/windbender" target="_blank" rel="noopener"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h13V15a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5Z"/><path d="M17 11h1.2a2.6 2.6 0 0 1 0 5.2H17"/><path d="M8 3.5c-1 1.2 1 1.8 0 3M12.5 3.5c-1 1.2 1 1.8 0 3"/></svg><span>Buy me a coffee<small>It won’t change the wind, but it helps</small></span></a>

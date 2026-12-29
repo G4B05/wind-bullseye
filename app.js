@@ -370,7 +370,7 @@ function changeBadge(b) {
 // One dot per model over the color scale, for the selected period.
 function drawDots(b) {
   const edges = stepEdges(state.unit), show = windy(state.bands) && b.models.length > 2;
-  $('models').hidden = $('dotsKey').hidden = !show;
+  $('dots').hidden = $('models').hidden = $('dotsKey').hidden = !show;
   if (!show) return;
   $('dots').replaceChildren(...b.models.map(m => {
     const v = conv(m, state.unit), i = edges.findLastIndex(e => v >= e), wide = (edges[i + 1] ?? 2 * edges[5] - edges[4]) - edges[i];
@@ -412,9 +412,9 @@ function drawAnswer() {
   const top = hours.filter(h => h.start >= b.start && h.start < b.end).reduce((a, h) => (h.high > a.high ? h : a));
   const hourOf = t => +new Intl.DateTimeFormat('en-US', { timeZone: tz(), hour: 'numeric', hourCycle: 'h23' }).format(t * 1000);
   const dayOf = t => Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: tz() }).format(t * 1000)) / 864e5;
-  const when = whenWords(hourOf(nowS()), dayOf(top.start) - dayOf(nowS()), hourOf(top.start), fmt(top.start, { weekday: 'long' }));
+  const when = whenWords(hourOf(nowS()), dayOf(top.start) - dayOf(nowS()), hourOf(top.start), fmt(top.start, { weekday: 'short' }));
   const force = outlook(likely, b.gust), from = b.variable ? 'from changing directions' : `from the ${directionWord(b.mean)}`;
-  const say = t => whenWords(hourOf(nowS()), dayOf(t) - dayOf(nowS()), hourOf(t), fmt(t, { weekday: 'long' }));
+  const say = t => whenWords(hourOf(nowS()), dayOf(t) - dayOf(nowS()), hourOf(t), fmt(t, { weekday: 'short' }));
   const at = when === 'right now' ? 'now' : `around ${clock(top.start)} ${day(top.start)}`, alert = state.live.find(isWind);
   if (force) {
     $('answerTitle').textContent = headline(hours, { start: top.start, force }, nowS(), say);
@@ -633,6 +633,7 @@ function render() {
   if (!state.bands.length) { $('answer').hidden = true; return; }
   drawAnswer(); drawDial(); drawStrip(); drawMeasured(); drawNotes(); drawRows(); drawCheck(); drawKey();
   $('sure').hidden = $('check').hidden && ![$('notes'), $('unusual')].some(n => n.textContent);
+  $('sureBtn').disabled = $('check').hidden && $('models').hidden && !$('unusual').textContent; // nothing to open
   select(state.picked ? state.sel : peakIndex());
   $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Worst case is the highest of ${state.data.models} models, likely is the middle one.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} ${isCurrent(state.entry.obs, nowS()) ? 'Measured wind from the US National Weather Service. ' : ''}${state.entry.trend ? 'Changes since yesterday compare gusts with forecasts made about a day ago. ' : ''}Times are local to the place.`);
 }
@@ -644,7 +645,7 @@ function drawFreshness() {
   $('alertsAt').textContent = !e.alerts ? 'Warnings not checked yet' : e.alerts.covered ? `Warnings ${fetched(e.alerts.at)}` : '';
   $('refresh').classList.toggle('busy', busy);
   $('refresh').setAttribute('aria-disabled', busy);
-  $('refreshText').textContent = busy ? 'Updating…' : e.data && !e.windFailed && !e.alertsFailed ? `Refresh now (updated ${fetched(e.data.at)})` : 'Refresh now';
+  $('refreshText').textContent = busy ? 'Updating…' : e.data && !e.windFailed && !e.alertsFailed ? `Refresh, updated ${fetched(e.data.at)}` : 'Refresh';
   $('refresh').hidden = !state.place;
 }
 for (const a of document.querySelectorAll('a[href="#terms"]')) a.onclick = e => { e.preventDefault(); $('menuDlg').showModal(); $('terms').open = true; $('terms').scrollIntoView(); };
@@ -656,13 +657,29 @@ for (const d of document.querySelectorAll('details.fold')) {
   d.open = store.get('open', []).includes(d.id);
   d.addEventListener('toggle', () => keepOpen(d.id, d.open));
 }
-// This one shows its notes even when closed, so it cannot be a details element.
-function openSure(open) {
-  $('sureBtn').setAttribute('aria-expanded', open);
-  $('sureMore').hidden = !open;
+// These two are not details elements: one shows its notes even when closed, the other sits in a heading.
+function folding(id, btn, more) {
+  const show = open => { btn.setAttribute('aria-expanded', open); more.hidden = !open; };
+  show(store.get('open', []).includes(id));
+  btn.onclick = () => { const open = more.hidden; show(open); keepOpen(id, open); };
 }
-openSure(store.get('open', []).includes('sure'));
-$('sureBtn').onclick = () => { const open = $('sureMore').hidden; openSure(open); keepOpen('sure', open); };
+folding('sure', $('sureBtn'), $('sureMore'));
+folding('answer', $('answerBtn'), $('answerText'));
+
+// The page must not scroll behind an open dialog. iPhones also need the body pinned (style.css).
+let pageY = 0;
+const lock = new MutationObserver(() => {
+  const root = document.documentElement, open = !!document.querySelector('dialog[open]');
+  if (open === root.classList.contains('locked')) return;
+  if (open) {
+    pageY = scrollY;
+    root.style.setProperty('--pageY', `${-pageY}px`);
+    root.style.paddingRight = `${innerWidth - root.clientWidth}px`; // where the scrollbar was
+  }
+  root.classList.toggle('locked', open);
+  if (!open) { root.style.paddingRight = ''; scrollTo(0, pageY); }
+});
+for (const d of document.querySelectorAll('dialog')) lock.observe(d, { attributeFilter: ['open'] });
 $('refresh').onclick = () => refresh(true);
 
 // Shares the app's own address only, never the open place.
