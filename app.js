@@ -361,6 +361,14 @@ function unusualNote(b) {
   return [el('b', { textContent: 'Unusual direction' }), `: strong wind is usually from ${u.arcs.map(arcName).join(' or ')}`];
 }
 
+// The notes of every period share one spot and only the selected ones show. The spot is always as
+// tall as the longest of them, so nothing below moves while sliding through the periods.
+function drawNotes() {
+  const several = b => windy(state.bands) && b.models.length > 2;
+  $('notes').replaceChildren(...state.bands.map(b => el('div', {},
+    ...[several(b) ? modelNote(b) : null, unusualNote(b)].filter(Boolean).map(parts => el('p', {}, ...parts)), ...changeBadge(b))));
+}
+
 const peakIndex = () => state.bands.reduce((m, b, i) => (b.gust > state.bands[m].gust ? i : m), 0);
 
 // 48 hours of gusts on an even time axis: the dial shows from where, this shows exactly when.
@@ -440,10 +448,8 @@ function select(i) {
   if (likely !== null) $('likely').textContent = sp(likely);
   $('gustLabel').textContent = likely === null ? 'Max gust' : 'Worst case';
   $('dirLabel').textContent = b.variable ? 'From' : `From ${Math.round(b.mean) % 360}°`;
-  const insights = [unusualNote(b), windy(state.bands) && b.models.length > 2 ? modelNote(b) : null].filter(Boolean);
   drawDots(b);
-  $('change').replaceChildren(...changeBadge(b));
-  $('insights').replaceChildren(...insights.map(parts => el('p', {}, ...parts)));
+  [...$('notes').children].forEach((n, k) => n.classList.toggle('on', k === i));
   [...$('rows').children].forEach((r, k) => { r.classList.toggle('on', k === i); r.querySelector('button').setAttribute('aria-pressed', k === i); });
   const d = $('dial');
   d.setAttribute('aria-valuemin', 1); d.setAttribute('aria-valuemax', state.bands.length); d.setAttribute('aria-valuenow', i + 1);
@@ -532,7 +538,7 @@ function render() {
   $('notice').hidden = !note; $('notice').textContent = note;
   $('forecast').hidden = !p || !state.bands.length;
   if (!state.bands.length) return;
-  drawDial(); drawStrip(); drawMeasured(); drawRows(); drawKey(); select(state.picked ? state.sel : peakIndex());
+  drawDial(); drawStrip(); drawMeasured(); drawNotes(); drawRows(); drawKey(); select(state.picked ? state.sel : peakIndex());
   $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Worst case is the highest of ${state.data.models} models, likely is the middle one.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} ${isCurrent(state.entry.obs, nowS()) ? 'Measured wind from the US National Weather Service. ' : ''}${state.entry.trend ? 'Changes since yesterday compare gusts with forecasts made about a day ago. ' : ''}Times are local to the place.`);
 }
 
@@ -581,14 +587,17 @@ function pick(e) {
   if (q > R1 + 6) return;
   pickPeriod(Math.floor((q - R0) / ((R1 - R0) / RINGS)));
 }
-$('strip').addEventListener('pointerdown', e => {
+function pickHour(e) {
   const r = $('strip').getBoundingClientRect(), hour = (e.clientX - r.left) / r.width * 48;
   const i = state.bands.findIndex(b => hour < b.offset + b.hours);
-  if (i >= 0) pickPeriod(i);
-});
+  pickPeriod(i < 0 ? state.bands.length - 1 : i);
+}
 $('toPeak').onclick = () => { state.picked = false; select(peakIndex()); };
-dial.addEventListener('pointerdown', pick);
-dial.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) pick(e); });
+// Tap, or slide a finger across, to go through the periods.
+for (const [graph, onSlide] of [[dial, pick], [$('strip'), pickHour]]) {
+  graph.addEventListener('pointerdown', onSlide);
+  graph.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) onSlide(e); });
+}
 dial.addEventListener('keydown', e => {
   const to = { ArrowRight: state.sel + 1, ArrowUp: state.sel + 1, ArrowLeft: state.sel - 1, ArrowDown: state.sel - 1, Home: 0, End: 99 }[e.key];
   if (to !== undefined) { e.preventDefault(); pickPeriod(to); }
