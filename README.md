@@ -37,8 +37,10 @@ On first run the app asks for the visitor's location. Places and settings stay i
 - Forecast and place search: Open-Meteo, worldwide. Its free tier is for non-commercial use.
 - Warnings and measured wind: US National Weather Service, United States and its waters only.
 
-## Copyright
+## Copyright and license
 
 © 2026 Wind Bender (G4B05). All rights reserved.
+
+This project has no open source license, on purpose. The app is free to use. You can view the code and fork it on GitHub, as GitHub's terms allow, but you may not otherwise copy, change, publish or sell it without written permission.
 
 The B612 font is not included in this: it has its own license, in `fonts/LICENSE.txt`.
