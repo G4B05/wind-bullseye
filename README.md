@@ -1,5 +1,9 @@
 # Wind Bullseye
 
+[![Wind Bullseye on two phones, in light and dark: a dial with colored wedges for wind direction and strength over the next 48 hours, hourly bars and the likely and worst-case gusts](docs/screenshot.png)](https://g4b05.github.io/wind-bullseye/)
+
+**[Open the app](https://g4b05.github.io/wind-bullseye/)**. It is free, needs no account and works on any phone or computer.
+
 > **For general information only. Not for flying, boating or safety decisions.** Forecasts and warnings can be wrong or missing. The app and its code come as is, without warranty, and you use them at your own risk. Read the [full disclaimer](DISCLAIMER.md).
 
 A static PWA showing 48 hours of wind on one dial. No build step, no API keys, no dependencies.
