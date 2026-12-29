@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -180,4 +180,39 @@ test('stations are sorted by distance and readings are checked', () => {
   assert.equal(parseObservation({}, now), null);
   assert.equal(isCurrent(good, now), true);
   assert.equal(isCurrent({ at: now }, now), false);
+});
+
+test('past days are compared with the forecast made the day before', () => {
+  const DAY = 24 * HOUR, days = pastDays(T0, T0 + 3 * DAY + 5 * HOUR);
+  assert.equal(days.length, 6);
+  assert.equal(days.at(-1), T0 + 2 * DAY);
+  const ob = (h, speed, gust = null, qualityControl = 'V') => ({ properties: { timestamp: new Date((T0 + h * HOUR + 60) * 1000).toISOString(),
+    windSpeed: { value: speed, unitCode: 'wmoUnit:km_h-1', qualityControl }, windGust: { value: gust, unitCode: 'wmoUnit:km_h-1', qualityControl } } });
+  const full = Array.from({ length: 24 }, (_, h) => ob(h, 18, h === 5 ? 54 : null));
+  assert.deepEqual(measuredDay({ features: full }, T0), { gust: 15, speed: 5 });
+  assert.deepEqual(measuredDay({ features: [...full, ob(7, 300, 300, 'X'), ob(30, 200, 200)] }, T0), { gust: 15, speed: 5 });
+  assert.equal(measuredDay({ features: full.slice(0, 12) }, T0), null);
+  const zero = measuredDay({ features: full.map((_, h) => ob(h, 0, 0)) }, T0);
+  assert.equal(zero.gust, null);
+  assert.equal(isDead([zero, zero, zero, null]), true);
+  assert.equal(isDead([zero, zero, { gust: 3, speed: 1 }]), false);
+  assert.equal(isDead([zero, null]), false);
+
+  const h = { time: Array.from({ length: 49 }, (_, i) => T0 + i * HOUR) };
+  [10, 12, 20].forEach((v, i) => { h['wind_gusts_10m_previous_day1_m' + i] = h.time.map((_, k) => (k === 24 ? v : k === 25 ? 99 : 1)); });
+  assert.deepEqual(forecastDay(h, T0), { likely: 12, worst: 20 }); // the last hour belongs to this day, the next one does not
+  delete h.wind_gusts_10m_previous_day1_m0;
+  assert.equal(forecastDay(h, T0), null);
+
+  const d = (gust, likely = 10, worst = 14) => ({ gust, likely, worst });
+  assert.equal(verdict([d(11), d(12), d(null)]), null);
+  assert.deepEqual(verdict([d(11), d(12), d(18), d(null)]), { days: 3, above: 1, bias: 2 });
+  assert.equal(verdict([d(11), d(12), d(14.3)], Math.round).above, 0);
+  assert.equal(verdict([d(11), d(12), d(14.6)], Math.round).above, 1);
+});
+
+test('the example on the start screen is a complete forecast', () => {
+  const bands = buildBands(exampleForecast(T0 + 900).hourly, T0 + 900);
+  assert.equal(bands.length, BAND_HOURS.length);
+  assert.ok(bands.some(b => b.gust > STRONG) && bands.every(b => b.models.length === 6));
 });

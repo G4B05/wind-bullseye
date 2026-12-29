@@ -53,6 +53,7 @@
   </section>
 
   <div id="forecast" class="forecast" hidden>
+    <h2 id="exampleTitle" class="exampleTitle" hidden><span class="peakTag">Example</span> A made-up storm. Slide across it.</h2>
     <section class="dialBox" aria-label="Wind dial">
       <svg id="dial" viewBox="0 0 420 420" tabindex="0" role="slider" aria-label="Forecast period" aria-orientation="horizontal"></svg>
       <svg id="strip" viewBox="0 0 366 86" aria-hidden="true"></svg>
@@ -77,6 +78,12 @@
       <h2>All periods</h2>
       <table><thead><tr><th scope="col">When</th><th scope="col">From</th><th scope="col">Avg</th><th scope="col">Gusts</th></tr></thead><tbody id="rows"></tbody></table>
       <p class="source" id="source"></p>
+    </section>
+    <section id="check" class="check" hidden>
+      <h2>How good was the forecast?</h2>
+      <p id="verdict"></p>
+      <table><thead><tr><th scope="col">Day</th><th scope="col"><span class="sr">Forecast and measured</span></th><th scope="col"><svg width="16" height="8" viewBox="0 0 26 12" aria-hidden="true"><rect x="1" y="1" width="24" height="10" rx="3" class="span"/></svg> Forecast</th><th scope="col"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.5" class="hit"/></svg> Measured</th></tr></thead><tbody id="checkRows"></tbody></table>
+      <p id="checkNote" class="source"></p>
     </section>
     <details class="key">
       <summary>How to read this</summary>

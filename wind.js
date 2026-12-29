@@ -218,16 +218,54 @@ const FAR_KM = 40, OLDEST = 90 * 60;
 const METERS_PER_SECOND = { 'wmoUnit:km_h-1': 1 / 3.6, 'wmoUnit:m_s-1': 1 };
 
 export const nearbyStations = (geojson, lat, lon) => geojson.features
-  .map(f => ({ id: f.properties.stationIdentifier, name: f.properties.name, km: distanceKm(lat, lon, f.geometry.coordinates[1], f.geometry.coordinates[0]) }))
+  .map(f => ({ id: f.properties.stationIdentifier, name: f.properties.name, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], km: distanceKm(lat, lon, f.geometry.coordinates[1], f.geometry.coordinates[0]) }))
   .filter(s => s.km <= FAR_KM).sort((a, b) => a.km - b.km).slice(0, 6);
 
-// One reading in m/s, or null when it is old, rejected by quality control, or has no wind.
-export function parseObservation(o, now) {
+// One reading in m/s. Values rejected by quality control are left out.
+function readObservation(o) {
   const p = o?.properties || {}, time = Date.parse(p.timestamp) / 1000;
   const read = q => (q?.value == null || /[XQ]/.test(q.qualityControl || '') || !METERS_PER_SECOND[q.unitCode] ? null : q.value * METERS_PER_SECOND[q.unitCode]);
   const speed = read(p.windSpeed);
-  if (speed === null || !(now - time <= OLDEST) || time > now + 600) return null;
   return { time, speed, gust: read(p.windGust), dir: speed > 0 ? p.windDirection?.value ?? null : null };
+}
+// The current reading, or null when it is old or has no wind.
+export function parseObservation(o, now) {
+  const r = readObservation(o);
+  return r.speed === null || !(now - r.time <= OLDEST) || r.time > now + 600 ? null : r;
+}
+
+// ---------- how good was the forecast ----------
+const DAY = 24 * HOUR;
+export const CHECK_DAYS = 6; // the weather service keeps about a week of readings
+// Starts of the past full days, oldest first. `midnight` is any local midnight of the place.
+export function pastDays(midnight, now) {
+  const today = midnight + Math.floor((now - midnight) / DAY) * DAY;
+  return Array.from({ length: CHECK_DAYS }, (_, i) => today - (CHECK_DAYS - i) * DAY);
+}
+// A station's day: its strongest gust and wind in m/s, or null when too many hours are missing.
+// Many stations report a gust only when it is gusty, so `gust` can be null on a complete day.
+export function measuredDay(geojson, start) {
+  const all = (geojson.features || []).map(readObservation).filter(r => r.time > start && r.time <= start + DAY && (r.speed !== null || r.gust !== null));
+  if (new Set(all.map(r => Math.floor((r.time - start) / HOUR))).size < 18) return null;
+  const top = k => { const v = all.map(r => r[k]).filter(x => x !== null); return v.length ? Math.max(...v) : null; };
+  return { gust: top('gust') || null, speed: top('speed') ?? 0 };
+}
+// A sensor that never moves for days is broken, not calm.
+export const isDead = days => { const d = days.filter(Boolean); return d.length >= 3 && d.every(x => !x.gust && !x.speed); };
+
+// What the forecasts made about a day earlier said for one day: the middle and the highest model.
+export function forecastDay(hourly, start) {
+  const at = hourly.time.map((t, i) => i).filter(i => hourly.time[i] > start && hourly.time[i] <= start + DAY);
+  const peaks = Object.keys(hourly).filter(k => k.startsWith('wind_gusts_10m_previous_day1'))
+    .map(k => at.map(i => hourly[k][i]).filter(x => x != null)).filter(v => v.length >= 20).map(v => Math.max(...v)).sort((a, b) => a - b);
+  return peaks.length < 3 ? null : { likely: median(peaks), worst: peaks.at(-1) };
+}
+// Only days with a measured gust count, and fewer than three of them prove nothing.
+// `shown` rounds a speed the way the table does, so the count always matches the numbers on screen.
+export function verdict(days, shown = x => x) {
+  const d = days.filter(x => x.gust !== null);
+  if (d.length < 3) return null;
+  return { days: d.length, above: d.filter(x => shown(x.gust) > shown(x.worst)).length, bias: median(d.map(x => x.gust - x.likely).sort((a, b) => a - b)) };
 }
 export const isCurrent = (obs, now) => Number.isFinite(obs?.speed) && now - obs.time <= OLDEST;
 
@@ -300,11 +338,28 @@ export function quietAngle(wedges) {
 }
 
 // Refresh policy, in seconds. Warnings can appear at any moment; forecast models change about hourly.
-const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400, obs: 10 * 60 };
+const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400, obs: 10 * 60, check: 12 * 3600 };
 const RETRY_AFTER = 60, RETRY_USUAL = 3600; // the history is optional and heavier to load
 // How old a check may be and still support the statement that no warning is in effect.
 export const ALL_CLEAR_AGE = 10 * 60;
 export function isDue(kind, fetchedAt, failedAt, now) {
-  if (failedAt) return now - failedAt >= (kind === 'usual' ? RETRY_USUAL : RETRY_AFTER);
+  if (failedAt) return now - failedAt >= (kind === 'usual' || kind === 'check' ? RETRY_USUAL : RETRY_AFTER);
   return !fetchedAt || now - fetchedAt >= MAX_AGE[kind] || fetchedAt > now + 60; // the last part covers a corrected clock
+}
+
+// A made-up storm for the start screen: calm at first, a peak tomorrow, then the wind turns and eases.
+export function exampleForecast(now) {
+  const first = Math.floor(now / HOUR) * HOUR, hourly = { time: [], wind_speed_10m: [], wind_gusts_10m: [], wind_direction_10m: [], gust_high: [], gust_models: [[], [], [], [], [], []] };
+  for (let h = 0; h <= 60; h++) {
+    const bump = (at, wide) => Math.exp(-(((h - at) / wide) ** 2));
+    const speed = 2.5 + 8 * bump(17, 7) + 3 * bump(38, 8), gust = speed * 1.75;
+    hourly.time.push(first + h * HOUR);
+    hourly.wind_speed_10m.push(speed);
+    hourly.wind_gusts_10m.push(gust);
+    hourly.wind_direction_10m.push(150 + 85 / (1 + Math.exp((20 - h) / 5)));
+    const all = [0.86, 0.94, 0.98, 1, 1.05, 1.22].map(f => gust * f);
+    all.forEach((g, i) => hourly.gust_models[i].push(g));
+    hourly.gust_high.push(all[5]);
+  }
+  return { hourly };
 }

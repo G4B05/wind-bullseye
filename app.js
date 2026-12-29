@@ -1,4 +1,4 @@
-import { likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -22,10 +22,11 @@ const state = {
   picked: false, // false: show the peak period; true: the reader chose one
   // Everything about the open place lives in its own entry, so places can never mix.
   get entry() { return this.place ? entryOf(this.place) : {}; },
-  get data() { return this.entry.data; },
+  get data() { return this.place ? this.entry.data : EXAMPLE; },
   get alerts() { return this.entry.alerts; },
 };
 if (!UNITS[state.unit]) state.unit = 'mph';
+const EXAMPLE = { ...exampleForecast(Date.now() / 1000), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, models: 6 };
 const nowS = () => Date.now() / 1000;
 const keyOf = p => `${p.lat},${p.lon}`;
 const samePlace = (a, b) => !!a && !!b && keyOf(a) === keyOf(b);
@@ -35,7 +36,7 @@ const entries = store.get('cache', {});
 const entryOf = p => (entries[keyOf(p)] ??= {});
 function saveEntries() {
   const keep = new Set([state.place, ...state.places].filter(Boolean).map(keyOf)), out = {};
-  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend, usual: entries[k].usual, stations: entries[k].stations, obs: entries[k].obs };
+  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend, usual: entries[k].usual, stations: entries[k].stations, obs: entries[k].obs, check: entries[k].check };
   store.set('cache', out);
 }
 if (state.place && !state.places.some(p => samePlace(p, state.place))) state.places.push(state.place);
@@ -81,16 +82,38 @@ async function fetchUsual(p) {
   return { ...usualDirections(years), at: nowS() };
 }
 
-// The nearest station with a recent, valid wind reading. United States only.
-async function fetchObs(p) {
+// Weather stations around a place. United States only.
+async function stationsOf(p) {
   const e = entryOf(p);
-  if (!e.stations) {
+  if (!e.stations || e.stations.some(s => s.lat === undefined)) { // saved by an older version
     try { e.stations = nearbyStations(await getJSON(`https://api.weather.gov/points/${p.lat},${p.lon}/stations`), p.lat, p.lon); }
     catch (err) { if (err.status !== 404 && err.status !== 400) throw err; e.stations = []; } // not covered
   }
-  const all = await Promise.all(e.stations.map(s => getJSON(`https://api.weather.gov/stations/${s.id}/observations/latest`).then(o => parseObservation(o, nowS()), () => null)));
+  return e.stations;
+}
+
+// The nearest station with a recent, valid wind reading.
+async function fetchObs(p) {
+  const stations = (await stationsOf(p)).filter(s => !s.dead);
+  const all = await Promise.all(stations.map(s => getJSON(`https://api.weather.gov/stations/${s.id}/observations/latest`).then(o => parseObservation(o, nowS()), () => null)));
   const i = all.findIndex(Boolean);
-  return i < 0 ? { at: nowS() } : { ...all[i], name: e.stations[i].name, km: e.stations[i].km, at: nowS() };
+  return i < 0 ? { at: nowS() } : { ...all[i], id: stations[i].id, name: stations[i].name, km: stations[i].km, at: nowS() };
+}
+
+// The past days at the nearest station that works: measured gusts next to what was forecast there a day before.
+async function fetchCheck(p) {
+  const now = Math.floor(nowS()), clockThere = new Intl.DateTimeFormat('en-GB', { timeZone: entryOf(p).data.tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now * 1000);
+  const [h, m, sec] = clockThere.split(':').map(Number), starts = pastDays(now - h * 3600 - m * 60 - sec, now), iso = t => new Date(t * 1000).toISOString().slice(0, 19) + 'Z';
+  for (const s of (await stationsOf(p)).slice(0, 4)) {
+    const got = await Promise.all(starts.map(t => getJSON(`https://api.weather.gov/stations/${s.id}/observations?start=${iso(t)}&end=${iso(t + 86400)}&limit=500`)));
+    const measured = got.map((g, i) => measuredDay(g, starts[i]));
+    s.dead = isDead(measured);
+    if (s.dead || measured.filter(m => m?.gust).length < 2) continue;
+    const f = await getJSON(`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${s.lat.toFixed(3)}&longitude=${s.lon.toFixed(3)}&hourly=wind_gusts_10m_previous_day1&models=${TREND_MODELS}&wind_speed_unit=ms&timeformat=unixtime&past_days=${CHECK_DAYS + 1}&forecast_days=2`);
+    const days = starts.map((start, i) => ({ start, ...measured[i], ...forecastDay(f.hourly, start), ok: !!measured[i] })).filter(d => d.ok && d.worst !== undefined);
+    return { at: nowS(), name: s.name, km: s.km, days };
+  }
+  return { at: nowS(), days: [] };
 }
 
 async function fetchAlerts(p) {
@@ -106,12 +129,12 @@ async function fetchAlerts(p) {
 // Wind and warnings load separately: a slow forecast must never hold back a warning.
 // A reply is filed under the place it was requested for, even if another place is open by then.
 async function load(p, kind) {
-  const e = entryOf(p), wind = kind === 'wind', trend = kind === 'trend', busy = kind + 'Busy', failed = kind + 'Failed';
+  const e = entryOf(p), wind = kind === 'wind', busy = kind + 'Busy', failed = kind + 'Failed';
   if (e[busy]) return;
   e[busy] = true;
   if (samePlace(p, state.place)) render();
   try {
-    const got = await (wind ? fetchWind(p) : trend ? fetchTrend(p) : kind === 'usual' ? fetchUsual(p) : kind === 'obs' ? fetchObs(p) : fetchAlerts(p));
+    const got = await { wind: fetchWind, alerts: fetchAlerts, trend: fetchTrend, usual: fetchUsual, obs: fetchObs, check: fetchCheck }[kind](p);
     if (wind) {
       // Other models missing this time: keep their last gusts rather than let the peak drop, and retry soon.
       const old = e.data?.hourly;
@@ -123,20 +146,28 @@ async function load(p, kind) {
       }
       e.windRetry = got.partial ? nowS() : 0;
       e.data = got;
-    } else if (trend || kind === 'usual' || kind === 'obs') e[kind] = got;
-    else e.alerts = got;
+    } else e[kind] = got;
     e[failed] = 0;
   } catch {
     e[failed] = nowS();
   }
   e[busy] = false;
   saveEntries();
-  if (samePlace(p, state.place)) { render(); if (wind && !e[failed] && isWindy(p) && isDue('usual', e.usual?.at, e.usualFailed, nowS())) load(p, 'usual'); }
+  if (samePlace(p, state.place)) { render(); if (!e[failed]) loadExtras(p); }
+  if (kind === 'check' && e.stations?.some(s => s.dead && s.id === e.obs?.id)) load(p, 'obs'); // that reading came from a broken sensor
 }
 
 // The usual direction and the model dots only appear, and only load, when strong gusts are ahead.
 const windy = bands => bands.some(b => b.gust >= STRONG);
 const isWindy = p => { const d = entryOf(p).data; return !!d && windy(buildBands(d.hourly, nowS())); };
+
+// The heavier, optional parts wait for the forecast itself.
+function loadExtras(p) {
+  const e = entryOf(p);
+  if (!e.data) return;
+  if (isWindy(p) && isDue('usual', e.usual?.at, e.usualFailed, nowS())) load(p, 'usual');
+  if (isDue('check', e.check?.at, e.checkFailed, nowS())) load(p, 'check');
+}
 
 // Refreshes whatever is due for the open place. `now` ignores the schedule.
 function refresh(now = false) {
@@ -149,7 +180,7 @@ function refresh(now = false) {
   if (now || isDue('alerts', e.alerts?.at, e.alertsFailed, nowS())) load(p, 'alerts');
   if (now || isDue('obs', e.obs?.at, e.obsFailed, nowS())) load(p, 'obs');
   if (isDue('trend', e.trend?.at, e.trendFailed, nowS())) load(p, 'trend'); // optional: silent when unavailable
-  if (isWindy(p) && isDue('usual', e.usual?.at, e.usualFailed, nowS())) load(p, 'usual');
+  loadExtras(p);
   if (p.unnamed) nameIt(p);
   render();
 }
@@ -318,7 +349,7 @@ function drawDial() {
   const obs = state.entry.obs, near = isCurrent(obs, nowS()) && obs.km <= NEAR_KM;
   const nowWind = near ? { s: obs.speed, d: obs.dir } : fresh ? { s: cur.wind_speed_10m, d: cur.wind_direction_10m } : b0 && { s: b0.avg, d: b0.mean };
   if (nowWind) {
-    d.append(svg('text', { x: C, y: C - 13, 'text-anchor': 'middle', 'font-size': 10 }, near ? 'Now' : 'Now, est.'));
+    d.append(svg('text', { x: C, y: C - 13, 'text-anchor': 'middle', 'font-size': 10 }, !state.place ? 'Example' : near ? 'Now' : 'Now, est.'));
     d.append(svg('text', { x: C, y: C + 9, 'text-anchor': 'middle', 'font-size': 23, 'font-weight': 700 }, sp(nowWind.s)));
     d.append(svg('text', { x: C, y: C + 22, 'text-anchor': 'middle', 'font-size': 10 }, unitLabel()));
     if (nowWind.s >= 0.5 && nowWind.d != null) d.append(svg('path', { d: `M${C - 6} ${C - R0 + 1}L${C + 6} ${C - R0 + 1}L${C} ${C - R0 + 11}Z`, class: 'arrow', transform: `rotate(${nowWind.d} ${C} ${C})` }));
@@ -400,14 +431,41 @@ function drawStrip() {
   s.append(svg('text', { x: side === 'start' ? Math.max(0, px - 4) : side === 'end' ? Math.min(SW, px + 4) : px, y: TOP - 5, 'text-anchor': side, 'font-size': 12, 'font-weight': 700 }, `${sp(p.high)} ${unitLabel()} at ${clock(p.start)}`));
 }
 
+const niceName = n => (n === n.toUpperCase() ? n.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()) : n);
+function away(km) {
+  const miles = state.unit === 'mph' || state.unit === 'kn';
+  return `${Math.max(1, Math.round(miles ? km / 1.609 : km))} ${miles ? 'mi' : 'km'} away`;
+}
+
+// Past days: a bar from the likely to the worst-case gust, and a dot for the gust that was measured.
+function drawCheck() {
+  const c = state.entry.check, days = c?.days || [];
+  $('check').hidden = !state.place || days.length < 3;
+  if ($('check').hidden) return;
+  const v = verdict(days, sp), u = unitLabel(), n = v?.days;
+  const near = v && Math.abs(v.bias) < 1.35; // 3 mph
+  $('verdict').replaceChildren(...(!v ? ['Too few gusty days lately to judge.'] : [
+    el('b', { textContent: v.above ? `Gusts went above the worst case on ${v.above} of ${n} gusty days` : `Gusts stayed within the worst case on all ${n} gusty days` }),
+    near ? '. The likely gust was about right.' : `. They were typically ${sp(Math.abs(v.bias))} ${u} ${v.bias > 0 ? 'stronger' : 'weaker'} than the likely gust.`]));
+  const top = Math.max(...days.map(d => Math.max(d.worst, d.gust || 0))) * 1.05, W = 120, x = s => 5 + s / top * (W - 10);
+  $('checkRows').replaceChildren(...days.map(d => {
+    const g = svg('svg', { viewBox: `0 0 ${W} 16`, 'aria-hidden': 'true' });
+    g.append(svg('line', { x1: 5, x2: W - 5, y1: 8, y2: 8, class: 'track' }),
+      svg('rect', { x: x(d.likely), y: 3, width: Math.max(2, x(d.worst) - x(d.likely)), height: 10, rx: 3, class: 'span' }));
+    if (d.gust) g.append(svg('circle', { cx: x(d.gust), cy: 8, r: 4.5, class: 'hit' }));
+    const a = sp(d.likely), b = sp(d.worst);
+    return el('tr', {}, el('td', { textContent: fmt(d.start + 43200, { weekday: 'short' }) }), el('td', { className: 'plot' }, g),
+      el('td', { textContent: a === b ? String(a) : `${a}–${b}` }), el('td', {}, d.gust ? el('b', { textContent: sp(d.gust) }) : 'no gusts'));
+  }));
+  $('checkNote').textContent = `Peak gusts in ${u}, measured at ${niceName(c.name)}, ${away(c.km)}, next to the forecast for that spot from about a day before. “No gusts” means the station reported none. Your spot can differ, and past days do not promise the next one.`;
+}
+
 function drawMeasured() {
   const o = state.entry.obs, box = $('measured');
   box.hidden = !isCurrent(o, nowS());
   if (box.hidden) return;
-  const miles = state.unit === 'mph' || state.unit === 'kn', far = Math.max(1, Math.round(miles ? o.km / 1.609 : o.km));
-  const name = o.name === o.name.toUpperCase() ? o.name.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()) : o.name;
   const calm = o.speed < 0.3, wind = calm ? 'calm' : `${o.dir == null ? '' : compass(o.dir) + ' '}${sp(o.speed)} ${unitLabel()}${o.gust && sp(o.gust) > sp(o.speed) ? `, gusts ${sp(o.gust)}` : ''}`;
-  box.replaceChildren(el('b', { textContent: `Measured: ${wind}` }), ` at ${name}, ${far} ${miles ? 'mi' : 'km'} away, ${Math.max(1, Math.round((nowS() - o.time) / 60))} min ago`);
+  box.replaceChildren(el('b', { textContent: `Measured: ${wind}` }), ` at ${niceName(o.name)}, ${away(o.km)}, ${Math.max(1, Math.round((nowS() - o.time) / 60))} min ago`);
 }
 
 function drawKey() {
@@ -536,9 +594,11 @@ function render() {
   else if (e.windFailed) note = `${navigator.onLine ? 'The forecast could not be loaded.' : 'You are offline and this place has no saved forecast.'} Trying again shortly.`;
   drawFreshness();
   $('notice').hidden = !note; $('notice').textContent = note;
-  $('forecast').hidden = !p || !state.bands.length;
+  $('forecast').hidden = !state.bands.length;
+  $('forecast').classList.toggle('example', !p);
+  $('exampleTitle').hidden = !!p;
   if (!state.bands.length) return;
-  drawDial(); drawStrip(); drawMeasured(); drawNotes(); drawRows(); drawKey(); select(state.picked ? state.sel : peakIndex());
+  drawDial(); drawStrip(); drawMeasured(); drawNotes(); drawRows(); drawCheck(); drawKey(); select(state.picked ? state.sel : peakIndex());
   $('source').replaceChildren('Forecast by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', textContent: 'Open-Meteo' }), `, wind at 10 m. ${state.data.models > 1 ? `Worst case is the highest of ${state.data.models} models, likely is the middle one.` : 'Other models could not be loaded, so max gust comes from one model and may be low.'} ${isCurrent(state.entry.obs, nowS()) ? 'Measured wind from the US National Weather Service. ' : ''}${state.entry.trend ? 'Changes since yesterday compare gusts with forecasts made about a day ago. ' : ''}Times are local to the place.`);
 }
 

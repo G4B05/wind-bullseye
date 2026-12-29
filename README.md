@@ -18,6 +18,8 @@ Deploy by copying the folder to any HTTPS host. Installing and location access n
 - **Band outside the rim**: where strong wind (gusts of 25 mph or more) usually comes from, using the 61 days around today's date in the past ten years at that spot. There can be more than one band, or none if strong wind is rare or comes from everywhere. Shown only when such gusts are forecast.
 - **Bars under the dial**: worst-case gust (highest model) for each of the 48 hours; the line is the likely gust (median of the models).
 - **Measured wind**: the nearest US station with a valid reading under 90 minutes old. Within 10 km it replaces the estimate in the center; farther away, up to 40 km, it is only listed with its name and distance.
+- **How good was the forecast?**: for the past six days, the likely and worst-case gust forecast about a day ahead for the nearest working US station, next to the peak gust it measured. The forecast archive has no ECMWF gusts, so that model is left out. A verdict needs three days with measured gusts. Stations that read zero for days are skipped everywhere.
+- **Start screen**: a made-up storm (`exampleForecast` in `wind.js`), always labelled as an example.
 - **Dots above the scale**: each model's max gust for the selected period, also only when strong gusts are forecast.
 
 ## Updating
