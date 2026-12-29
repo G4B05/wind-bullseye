@@ -1,6 +1,6 @@
 # Wind Bullseye
 
-> **For planning only. Not for flying, boating or safety decisions.** Forecasts and warnings can be wrong or missing. The app and its code come as is, without warranty, and you use them at your own risk. Read the [full disclaimer](DISCLAIMER.md).
+> **For general information only. Not for flying, boating or safety decisions.** Forecasts and warnings can be wrong or missing. The app and its code come as is, without warranty, and you use them at your own risk. Read the [full disclaimer](DISCLAIMER.md).
 
 A static PWA showing 48 hours of wind on one dial. No build step, no API keys, no dependencies.
 

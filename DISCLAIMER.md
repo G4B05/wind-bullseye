@@ -1,18 +1,20 @@
 # Disclaimer
 
-**For planning only. Wind Bullseye is not a safety tool. Do not use it for flying, boating or any decision where people or property could be harmed.**
+**For general information only. Wind Bullseye is not a safety tool. Do not use it to plan or carry out flying, boating or anything else where people or property could be harmed.**
+
+It is meant for everyday, low-risk choices, such as when to hang out laundry or bring in patio cushions.
 
 By using Wind Bullseye or its code, you accept this disclaimer. If you do not accept it, please do not use them.
 
 ## The information can be wrong
 
-Wind Bullseye is a free hobby project that gives general information. Forecasts, warnings and measurements come from other services. They can be wrong, late, incomplete or missing, and the app itself can have errors. “Likely” and “worst case” only describe what the weather models say. The real wind can be stronger than the worst case shown, and different at your exact spot.
+Wind Bullseye is a free hobby project. Forecasts, warnings and measurements come from other services. They can be wrong, late, incomplete or missing, and the app itself can have errors. “Likely” and “worst case” only describe what the weather models say. The real wind can be stronger than the worst case shown, and different at your exact spot.
 
 If the app shows no warning, that does not mean there is no danger.
 
 ## What not to use it for
 
-Do not use it for flying of any kind, including paragliding, hang gliding, ballooning and drones. Do not use it for boating or other water sports, climbing, work at height, cranes, outdoor burning, emergencies, or any other decision where an error could lead to injury, death or damage.
+Do not use it to plan or carry out flying of any kind, including paragliding, hang gliding, ballooning and drones. The same goes for boating or other water sports, climbing, work at height, cranes, outdoor burning, emergencies, or any other decision where an error could lead to injury, death or damage.
 
 For those, use official sources and qualified advice, and check the actual conditions. Always follow official warnings and local authorities. You alone are responsible for your decisions and your safety.
 
