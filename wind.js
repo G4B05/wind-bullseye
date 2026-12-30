@@ -405,8 +405,44 @@ export const STATES = Object.fromEntries(('AL Alabama,AK Alaska,AZ Arizona,AR Ar
   + 'NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,PR Puerto Rico,RI Rhode Island,SC South Carolina,'
   + 'SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming').split(',').map(s => [s.slice(0, 2), s.slice(3)]));
 
+// ---------- storm reports ----------
+// Wind-related reports near a place from the past two days. The text is the reporter's own; only station
+// details ("Elevation: 12 feet ...") are cut off.
+export const REPORT_KM = 48, REPORT_HOURS = 48;
+const WINDY = /\bWI?ND\b|\bWINDS\b|TORNADO|FUNNEL|SPOUT|DUST|DOWNBURST|HURRICANE|TROPICAL/, KIND = {
+  'NON-TSTM WND GST': 'Wind gust', 'TSTM WND GST': 'Thunderstorm gust', 'MARINE TSTM WIND': 'Thunderstorm gust', 'HIGH SUST WINDS': 'Steady wind',
+  'NON-TSTM WND DMG': 'Wind damage', 'TSTM WND DMG': 'Thunderstorm wind damage' };
+export function parseReports(geojson, lat, lon) {
+  const seen = new Map();
+  for (const { properties: p } of geojson.features || []) {
+    if (!WINDY.test(p.typetext) || /CHILL/.test(p.typetext)) continue;
+    const km = distanceKm(lat, lon, p.lat, p.lon), time = secs(p.valid);
+    if (!(km <= REPORT_KM) || !time) continue;
+    const y = p.lat - lat, x = (p.lon - lon) * Math.cos(lat * Math.PI / 180);
+    const speed = p.magf > 0 ? p.magf * ({ mph: 0.44704, kts: 0.514444, kt: 0.514444 }[(p.unit || '').toLowerCase()] ?? NaN) : NaN;
+    const text = (p.remark || '').replace(/\s+/g, ' ').replace(/\s*(Elevation: |Observation Site ID: |Data Provider: ).*$/, '').replace(/&&/g, '').trim();
+    // A corrected report repeats the time and spot of the first one; the later one counts.
+    seen.set([p.typetext, p.valid, p.lat, p.lon].join(), {
+      kind: KIND[p.typetext] || p.typetext[0] + p.typetext.slice(1).toLowerCase(), gust: Number.isNaN(speed) ? null : speed, estimated: p.qualifier === 'E',
+      time, km, dir: norm(Math.atan2(x, y) * 180 / Math.PI), text, source: { 'Department of Hig': 'Department of Highways', 'Emergency Mngr': 'Emergency Manager', Mesonet: 'Weather station', 'ASOS/AWOS': 'Airport weather station' }[p.source] || p.source || '' });
+  }
+  return [...seen.values()].sort((a, b) => a.km - b.km);
+}
+// The few to show: tornadoes, then damage, then plain gust readings, each nearest first.
+export function pickReports(list, now, max = 6) {
+  const recent = list.filter(r => r.time <= now + 600 && now - r.time <= REPORT_HOURS * HOUR), isGust = r => r.gust !== null;
+  const other = recent.filter(r => !isGust(r)), isTornado = r => /tornado/i.test(r.kind);
+  const harm = [...other.filter(isTornado), ...other.filter(r => !isTornado(r))], gusts = recent.filter(isGust), few = Math.max(max - harm.length, Math.min(2, gusts.length));
+  return { shown: [...harm.slice(0, max - few), ...gusts.slice(0, few)], total: recent.length };
+}
+// Whole degrees around the place, so the request does not give away where it is.
+export function reportBox(lat, lon) {
+  const y = REPORT_KM / 111, x = y / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  return { south: Math.floor(lat - y), north: Math.ceil(lat + y), west: Math.max(-180, Math.floor(lon - x)), east: Math.min(180, Math.ceil(lon + x)) };
+}
+
 // Refresh policy, in seconds. Warnings can appear at any moment; forecast models change about hourly.
-const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400, obs: 10 * 60, check: 12 * 3600, area: 90 * 86400 };
+const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400, obs: 10 * 60, check: 12 * 3600, area: 90 * 86400, reports: 10 * 60 };
 const RETRY_AFTER = 60, RETRY_USUAL = 3600; // the history is optional and heavier to load
 // How old a check may be and still support the statement that no warning is in effect.
 export const ALL_CLEAR_AGE = 10 * 60;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArea, STATES, headline, outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { parseReports, pickReports, reportBox, parseArea, STATES, headline, outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -282,4 +282,34 @@ test('the office and state behind the storm report and road links', () => {
   assert.deepEqual(point(null, null, undefined), { office: null, state: null });
   assert.equal(Object.keys(STATES).length, 52);
   assert.equal(STATES.WV, 'West Virginia');
+});
+
+test('storm reports: wind only, near only, nearest first, in the original words', () => {
+  const at = h => new Date((T0 - h * HOUR) * 1000).toISOString();
+  const rep = (typetext, lat, lon, h, o = {}) => ({ properties: { typetext, lat, lon, valid: at(h), remark: null, magf: null, unit: null, qualifier: null, source: 'Public', ...o } });
+  const list = parseReports({ features: [
+    rep('NON-TSTM WND DMG', 45.2, -100, 5, { remark: 'Tree down. &&' }),
+    rep('NON-TSTM WND DMG', 45.2, -100, 5, { remark: 'Tree down on wires.  Road closed.' }), // a correction
+    rep('NON-TSTM WND GST', 45, -100.1, 2, { magf: 60, unit: 'mph', qualifier: 'M', remark: 'Elevation: 0 feet Observation Site ID: X Data Provider: Y (Z)' }),
+    rep('TORNADO', 45, -99.8, 60), rep('SNOW', 45, -100, 1, { magf: 3, unit: 'inch' }), rep('EXTREME WIND CHILL', 45, -100, 1), rep('TSTM WND DMG', 46, -100, 1),
+  ] }, 45, -100);
+  assert.deepEqual(list.map(r => r.kind), ['Wind gust', 'Tornado', 'Wind damage']);
+  assert.ok(Math.abs(list[0].gust - 26.8) < 0.1); assert.equal(list[0].text, ''); assert.equal(compass(list[0].dir), 'W');
+  assert.equal(list[2].text, 'Tree down on wires. Road closed.'); assert.equal(compass(list[2].dir), 'N');
+  const p = pickReports(list, T0);
+  assert.equal(p.total, 2); // the tornado is older than two days
+  assert.deepEqual(p.shown.map(r => r.kind), ['Wind damage', 'Wind gust']);
+});
+
+test('many gust readings do not push damage reports out, nor the other way round', () => {
+  const list = Array.from({ length: 30 }, (_, i) => ({ kind: i === 27 ? 'Tornado' : 'Wind', km: i, time: T0, gust: i % 3 ? 20 : null }));
+  const kinds = pickReports(list, T0).shown.map(r => (r.gust === null ? 'd' : 'g')).join('');
+  assert.equal(kinds, 'ddddgg');
+  assert.deepEqual(pickReports(list, T0).shown.map(r => r.km), [27, 0, 3, 6, 1, 2]); // a tornado comes first, even far away
+  assert.equal(pickReports(list.filter(r => r.gust), T0).shown.length, 6);
+  assert.equal(pickReports(list.filter(r => !r.gust), T0).shown.length, 6);
+});
+
+test('the report request names only whole degrees', () => {
+  assert.deepEqual(reportBox(45.678, -100.123), { south: 45, north: 47, west: -101, east: -99 });
 });

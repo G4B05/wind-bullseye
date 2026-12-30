@@ -146,6 +146,11 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;align-c
 #sureMore>.quiet{margin:0}
 .fold[open]>summary::after,#sureBtn[aria-expanded=true]::after,#answerBtn[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
 .foldTitle{font-weight:700}
+.reports{list-style:none;margin:0;padding:0}
+.reports li{padding:8px 0;border-bottom:1px solid var(--line);font-size:.9375rem;overflow-wrap:anywhere}
+.reports p{font-size:.875rem}
+.reports small{display:block;font-size:.8125rem;color:var(--mute)}
+#reportNote{margin-top:8px}
 .links{list-style:none;margin:6px 0 0;padding:0}
 .links a{display:flex;align-items:center;min-height:44px}
 .links small{display:block;font-size:.875rem;color:var(--mute);margin-top:-6px;padding-bottom:8px}

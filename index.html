@@ -107,10 +107,11 @@
       <ul id="forces" class="forces"></ul>
     </div></details>
     <details id="reports" class="fold" hidden>
-      <summary><span class="foldTitle">Storm reports and roads</span></summary>
-      <p class="quiet">Official pages. They open outside the app and can be a few hours or days old, so check the date on them.</p>
+      <summary><span><span class="foldTitle">Storm reports and roads</span> <span id="reportCount" class="quiet"></span></span></summary>
+      <ul id="reportList" class="reports"></ul>
+      <p id="reportNote" class="quiet"></p>
       <ul class="links">
-        <li><a id="stormLink" target="_blank" rel="noopener">Storm reports for this region</a><small>National Weather Service: measured gusts, trees down, tornadoes and other damage</small></li>
+        <li><a id="stormLink" target="_blank" rel="noopener">All reports for this region</a><small>The latest from the National Weather Service. Check the date on it.</small></li>
         <li id="roadItem"><a id="roadLink" target="_blank" rel="noopener"></a><small>Federal Highway Administration: links to the state’s own closure and traffic pages</small></li>
       </ul>
     </details>

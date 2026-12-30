@@ -1,4 +1,4 @@
-import { parseArea, STATES, headline, outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { parseReports, pickReports, reportBox, REPORT_KM, REPORT_HOURS, parseArea, STATES, headline, outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -36,7 +36,7 @@ const entries = store.get('cache', {});
 const entryOf = p => (entries[keyOf(p)] ??= {});
 function saveEntries() {
   const keep = new Set([state.place, ...state.places].filter(Boolean).map(keyOf)), out = {};
-  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend, usual: entries[k].usual, stations: entries[k].stations, obs: entries[k].obs, check: entries[k].check, area: entries[k].area };
+  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend, usual: entries[k].usual, stations: entries[k].stations, obs: entries[k].obs, check: entries[k].check, area: entries[k].area, reports: entries[k].reports };
   store.set('cache', out);
 }
 if (state.place && !state.places.some(p => samePlace(p, state.place))) state.places.push(state.place);
@@ -122,6 +122,12 @@ async function fetchArea(p) {
   catch (e) { if (e.status === 404) return { at: nowS() }; throw e; }
 }
 
+// What spotters, police and road crews reported to the weather service, collected by Iowa State University.
+async function fetchReports(p) {
+  const list = parseReports(await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?hours=${REPORT_HOURS}&${new URLSearchParams(reportBox(p.lat, p.lon))}`), p.lat, p.lon);
+  return { list, at: nowS() };
+}
+
 async function fetchAlerts(p) {
   try {
     const list = parseAlerts(await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat},${p.lon}`));
@@ -140,7 +146,7 @@ async function load(p, kind) {
   e[busy] = true;
   if (samePlace(p, state.place)) render();
   try {
-    const got = await { wind: fetchWind, alerts: fetchAlerts, trend: fetchTrend, usual: fetchUsual, obs: fetchObs, check: fetchCheck, area: fetchArea }[kind](p);
+    const got = await { wind: fetchWind, alerts: fetchAlerts, trend: fetchTrend, usual: fetchUsual, obs: fetchObs, check: fetchCheck, area: fetchArea, reports: fetchReports }[kind](p);
     if (wind) {
       // Other models missing this time: keep their last gusts rather than let the peak drop, and retry soon.
       const old = e.data?.hourly;
@@ -170,6 +176,7 @@ const isWindy = p => { const d = entryOf(p).data; return !!d && windy(buildBands
 // The heavier, optional parts wait for the forecast itself.
 function loadExtras(p) {
   const e = entryOf(p);
+  if (e.area?.office && isDue('reports', e.reports?.at, e.reportsFailed, nowS())) load(p, 'reports');
   if (!e.data) return;
   if (isWindy(p) && isDue('usual', e.usual?.at, e.usualFailed, nowS())) load(p, 'usual');
   if (isDue('check', e.check?.at, e.checkFailed, nowS())) load(p, 'check');
@@ -415,7 +422,6 @@ function drawNotes() {
   $('unusual').replaceChildren(...state.bands.map(b => el('div', {}, ...para(unusualNote(b)))));
 }
 
-// Links only: the official pages speak for themselves.
 function drawReports() {
   const a = state.place && state.entry.area;
   $('reports').hidden = !a?.office;
@@ -423,6 +429,18 @@ function drawReports() {
   $('stormLink').href = `https://forecast.weather.gov/product.php?site=${a.office}&issuedby=${a.office}&product=LSR`;
   $('roadItem').hidden = !a.state;
   if (a.state) { $('roadLink').href = `https://www.fhwa.dot.gov/trafficinfo/${a.state.toLowerCase()}.htm`; $('roadLink').textContent = `Road conditions in ${a.state === 'DC' ? 'the ' : ''}${STATES[a.state]}`; }
+  const e = state.entry, r = e.reports, { shown, total } = r ? pickReports(r.list, nowS()) : { shown: [], total: 0 }, near = away(REPORT_KM).replace(' away', '');
+  // An old count would look like news.
+  $('reportCount').textContent = total && nowS() - r.at < 3600 ? `${total} nearby` : '';
+  const ago = s => { const m = Math.max(1, Math.round((nowS() - s) / 60)), h = Math.round(m / 60); return m < 60 ? `${m} min ago` : h === 1 ? '1 hour ago' : `${h} hours ago`; };
+  $('reportList').replaceChildren(...shown.map(x => el('li', {},
+    el('b', { textContent: x.kind + (x.gust === null ? '' : ` ${sp(x.gust)} ${unitLabel()}${x.estimated ? ', estimated' : ''}`) }),
+    ` ${away(x.km).replace(' away', '')} ${compass(x.dir)}, ${ago(x.time)}`,
+    ...(x.text ? [el('p', { textContent: x.text })] : []),
+    ...(x.source ? [el('small', { textContent: `Source: ${x.source}` })] : []))));
+  const rest = total - shown.length;
+  $('reportNote').textContent = !r ? (e.reportsFailed ? 'The reports could not be loaded.' : 'Checking for reports…')
+    : `${!total ? `No wind reports within ${near} in the past two days. ` : rest ? `${rest} more within ${near} in the past two days. ` : ''}Checked ${fetched(r.at)}. Reports can be late, incomplete or wrong. They come from the National Weather Service, through Iowa State University.`;
 }
 
 // The whole 48 hours in a headline and one sentence.
