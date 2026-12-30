@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReports, pickReports, reportBox, parseArea, STATES, headline, outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { parseReports, pickReports, reportBox, reportQuery, inBox, parseArea, STATES, headline, outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -311,5 +311,10 @@ test('many gust readings do not push damage reports out, nor the other way round
 });
 
 test('the report request names only whole degrees', () => {
-  assert.deepEqual(reportBox(45.678, -100.123), { south: 45, north: 47, west: -101, east: -99 });
+  const box = { south: 45, north: 47, west: -101, east: -99 };
+  assert.deepEqual(reportBox(45.678, -100.123), box);
+  assert.deepEqual(reportQuery(45.678, -100.123, T0 + 100), { ...box, sts: new Date((T0 - 48 * HOUR) * 1000).toISOString().slice(0, 16) + 'Z', ets: new Date((T0 + HOUR) * 1000).toISOString().slice(0, 16) + 'Z' });
+  const at = (lat, lon) => ({ properties: { lat, lon } });
+  assert.ok(inBox({ features: [] }, box)); assert.ok(inBox({ features: [at(46, -100)] }, box));
+  assert.ok(!inBox({ features: [at(46, -100), at(39, -77)] }, box)); assert.ok(!inBox({}, box));
 });

@@ -435,14 +435,22 @@ export function pickReports(list, now, max = 6) {
   const harm = [...other.filter(isTornado), ...other.filter(r => !isTornado(r))], gusts = recent.filter(isGust), few = Math.max(max - harm.length, Math.min(2, gusts.length));
   return { shown: [...harm.slice(0, max - few), ...gusts.slice(0, few)], total: recent.length };
 }
-// Whole degrees around the place, so the request does not give away where it is.
+// Whole degrees around the place, so the request does not give away where it is. The window is spelled out
+// because the service's shorter "hours=48" returns one cached answer for every area.
+export function reportQuery(lat, lon, now) {
+  const hour = Math.floor(now / HOUR) * HOUR, iso = t => new Date(t * 1000).toISOString().slice(0, 16) + 'Z';
+  return { ...reportBox(lat, lon), sts: iso(hour - REPORT_HOURS * HOUR), ets: iso(hour + HOUR) };
+}
+// An answer about another area must count as a failure, never as "no reports here".
+export const inBox = (geojson, b) => Array.isArray(geojson.features) && geojson.features.every(({ properties: p }) =>
+  p.lat >= b.south - 0.1 && p.lat <= b.north + 0.1 && p.lon >= b.west - 0.1 && p.lon <= b.east + 0.1);
 export function reportBox(lat, lon) {
   const y = REPORT_KM / 111, x = y / Math.max(0.2, Math.cos(lat * Math.PI / 180));
   return { south: Math.floor(lat - y), north: Math.ceil(lat + y), west: Math.max(-180, Math.floor(lon - x)), east: Math.min(180, Math.ceil(lon + x)) };
 }
 
 // Refresh policy, in seconds. Warnings can appear at any moment; forecast models change about hourly.
-const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400, obs: 10 * 60, check: 12 * 3600, area: 90 * 86400, reports: 10 * 60 };
+const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400, obs: 10 * 60, check: 12 * 3600, area: 90 * 86400, reports: 15 * 60 };
 const RETRY_AFTER = 60, RETRY_USUAL = 3600; // the history is optional and heavier to load
 // How old a check may be and still support the statement that no warning is in effect.
 export const ALL_CLEAR_AGE = 10 * 60;

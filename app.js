@@ -1,4 +1,4 @@
-import { parseReports, pickReports, reportBox, REPORT_KM, REPORT_HOURS, parseArea, STATES, headline, outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { parseReports, pickReports, reportQuery, inBox, REPORT_KM, parseArea, STATES, headline, outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -124,8 +124,9 @@ async function fetchArea(p) {
 
 // What spotters, police and road crews reported to the weather service, collected by Iowa State University.
 async function fetchReports(p) {
-  const list = parseReports(await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?hours=${REPORT_HOURS}&${new URLSearchParams(reportBox(p.lat, p.lon))}`), p.lat, p.lon);
-  return { list, at: nowS() };
+  const query = reportQuery(p.lat, p.lon, nowS()), got = await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?${new URLSearchParams(query)}`);
+  if (!inBox(got, query)) throw new Error('reports for another area');
+  return { list: parseReports(got, p.lat, p.lon), at: nowS() };
 }
 
 async function fetchAlerts(p) {
@@ -440,7 +441,7 @@ function drawReports() {
     ...(x.source ? [el('small', { textContent: `Source: ${x.source}` })] : []))));
   const rest = total - shown.length;
   $('reportNote').textContent = !r ? (e.reportsFailed ? 'The reports could not be loaded.' : 'Checking for reports…')
-    : `${!total ? `No wind reports within ${near} in the past two days. ` : rest ? `${rest} more within ${near} in the past two days. ` : ''}Checked ${fetched(r.at)}. Reports can be late, incomplete or wrong. They come from the National Weather Service, through Iowa State University.`;
+    : `${!total ? `No wind reports found within ${near} in the past two days. ` : rest ? `${rest} more within ${near} in the past two days. ` : ''}Checked ${fetched(r.at)}. Reports can be late, incomplete or wrong. They come from the National Weather Service, through Iowa State University.`;
 }
 
 // The whole 48 hours in a headline and one sentence.
