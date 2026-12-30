@@ -394,13 +394,24 @@ export function quietAngle(wedges) {
   return best;
 }
 
+// The weather office and state of a US place, from the weather service's point data. The county code
+// ("ORC051") gives the state the place is in; the nearest town can be across a border.
+export function parseArea(point) {
+  const p = point.properties, state = (/\/county\/([A-Z]{2})C\d+$/.exec(p.county || '') || [])[1] || p.relativeLocation?.properties?.state;
+  return { office: /^[A-Z]{3}$/.test(p.cwa || '') ? p.cwa : null, state: STATES[state] ? state : null };
+}
+export const STATES = Object.fromEntries(('AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,DC District of Columbia,FL Florida,GA Georgia,HI Hawaii,ID Idaho,'
+  + 'IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada,'
+  + 'NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,PR Puerto Rico,RI Rhode Island,SC South Carolina,'
+  + 'SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming').split(',').map(s => [s.slice(0, 2), s.slice(3)]));
+
 // Refresh policy, in seconds. Warnings can appear at any moment; forecast models change about hourly.
-const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400, obs: 10 * 60, check: 12 * 3600 };
+const MAX_AGE = { wind: 15 * 60, alerts: 2 * 60, trend: 3 * 3600, usual: 14 * 86400, obs: 10 * 60, check: 12 * 3600, area: 90 * 86400 };
 const RETRY_AFTER = 60, RETRY_USUAL = 3600; // the history is optional and heavier to load
 // How old a check may be and still support the statement that no warning is in effect.
 export const ALL_CLEAR_AGE = 10 * 60;
 export function isDue(kind, fetchedAt, failedAt, now) {
-  if (failedAt) return now - failedAt >= (kind === 'usual' || kind === 'check' ? RETRY_USUAL : RETRY_AFTER);
+  if (failedAt) return now - failedAt >= (kind === 'usual' || kind === 'check' || kind === 'area' ? RETRY_USUAL : RETRY_AFTER);
   return !fetchedAt || now - fetchedAt >= MAX_AGE[kind] || fetchedAt > now + 60; // the last part covers a corrected clock
 }
 

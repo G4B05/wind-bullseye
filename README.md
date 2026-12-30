@@ -25,6 +25,7 @@ Deploy by copying the folder to any HTTPS host. Installing and location access n
 - **How good was the forecast?**: for the past six days, the likely and worst-case gust forecast about a day ahead for the nearest working US station, next to the peak gust it measured. The forecast archive has no ECMWF gusts, so that model is left out. A verdict needs three days with measured gusts. Stations that read zero for days are skipped everywhere.
 - **The sentence at the top** describes the peak of the 48 hours. Its strength follows the likely gust, so a single pessimistic model only makes strong gusts "possible" (`outlook` in `wind.js`). It also names other times, before or after the peak, when gusts get about as strong (`headline`). In a calm forecast an active wind alert takes over the headline.
 - **Folded sections** stay the way the reader left them. The headline and the line under "How sure is this?" are always visible. Units, theme, feedback, sharing and the disclaimer are in the menu; failed updates and warnings never are.
+- **Storm reports and roads** (US only): links to the weather office's latest storm report and to the state's road pages. The app does not read or summarize them.
 - **Start screen**: a made-up storm (`exampleForecast` in `wind.js`), always labelled as an example.
 - **Dots above the color bar**: each model's max gust for the selected period, also only when strong gusts are forecast.
 

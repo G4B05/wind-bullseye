@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { headline, outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { parseArea, STATES, headline, outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -272,4 +272,14 @@ test('the headline never hides strong wind that comes before the peak', () => {
   assert.equal(run(i => (i % 12 === 5 ? 20 + i / 100 : 5), 3), 'Very strong gusts on and off from h5 until h41');
   // a lull of two hours is still the same spell
   assert.equal(run(i => (i < 2 ? 20 : i < 4 ? 5 : i < 9 ? 20 + (i === 8) : 5), 3), 'Very strong gusts from now, peaking h8');
+});
+
+test('the office and state behind the storm report and road links', () => {
+  const point = (cwa, county, state) => parseArea({ properties: { cwa, county, relativeLocation: { properties: { state } } } });
+  assert.deepEqual(point('PQR', 'https://api.weather.gov/zones/county/ORC051', 'WA'), { office: 'PQR', state: 'OR' });
+  assert.deepEqual(point('LWX', null, 'DC'), { office: 'LWX', state: 'DC' });
+  assert.deepEqual(point('GUM', 'https://api.weather.gov/zones/county/GUC010', 'GU'), { office: 'GUM', state: null });
+  assert.deepEqual(point(null, null, undefined), { office: null, state: null });
+  assert.equal(Object.keys(STATES).length, 52);
+  assert.equal(STATES.WV, 'West Virginia');
 });

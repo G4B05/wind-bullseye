@@ -1,4 +1,4 @@
-import { headline, outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
+import { parseArea, STATES, headline, outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, BAND_HOURS, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, quietAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -36,7 +36,7 @@ const entries = store.get('cache', {});
 const entryOf = p => (entries[keyOf(p)] ??= {});
 function saveEntries() {
   const keep = new Set([state.place, ...state.places].filter(Boolean).map(keyOf)), out = {};
-  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend, usual: entries[k].usual, stations: entries[k].stations, obs: entries[k].obs, check: entries[k].check };
+  for (const k in entries) if (keep.has(k)) out[k] = { data: entries[k].data, alerts: entries[k].alerts, trend: entries[k].trend, usual: entries[k].usual, stations: entries[k].stations, obs: entries[k].obs, check: entries[k].check, area: entries[k].area };
   store.set('cache', out);
 }
 if (state.place && !state.places.some(p => samePlace(p, state.place))) state.places.push(state.place);
@@ -116,6 +116,12 @@ async function fetchCheck(p) {
   return { at: nowS(), days: [] };
 }
 
+// Which official pages cover this place. Places outside the US have none.
+async function fetchArea(p) {
+  try { return { ...parseArea(await getJSON(`https://api.weather.gov/points/${p.lat},${p.lon}`)), at: nowS() }; }
+  catch (e) { if (e.status === 404) return { at: nowS() }; throw e; }
+}
+
 async function fetchAlerts(p) {
   try {
     const list = parseAlerts(await getJSON(`https://api.weather.gov/alerts/active?point=${p.lat},${p.lon}`));
@@ -134,7 +140,7 @@ async function load(p, kind) {
   e[busy] = true;
   if (samePlace(p, state.place)) render();
   try {
-    const got = await { wind: fetchWind, alerts: fetchAlerts, trend: fetchTrend, usual: fetchUsual, obs: fetchObs, check: fetchCheck }[kind](p);
+    const got = await { wind: fetchWind, alerts: fetchAlerts, trend: fetchTrend, usual: fetchUsual, obs: fetchObs, check: fetchCheck, area: fetchArea }[kind](p);
     if (wind) {
       // Other models missing this time: keep their last gusts rather than let the peak drop, and retry soon.
       const old = e.data?.hourly;
@@ -180,6 +186,7 @@ function refresh(now = false) {
   if (now || isDue('alerts', e.alerts?.at, e.alertsFailed, nowS())) load(p, 'alerts');
   if (now || isDue('obs', e.obs?.at, e.obsFailed, nowS())) load(p, 'obs');
   if (isDue('trend', e.trend?.at, e.trendFailed, nowS())) load(p, 'trend'); // optional: silent when unavailable
+  if (isDue('area', e.area?.at, e.areaFailed, nowS())) load(p, 'area'); // optional too
   loadExtras(p);
   if (p.unnamed) nameIt(p);
   render();
@@ -406,6 +413,16 @@ function drawNotes() {
   const same = b => (some ? [el('p', { className: 'quiet', textContent: gustChange(state.entry.trend, b) === null ? 'No comparison with yesterday for this period' : 'About the same as yesterday’s forecast' })] : []);
   $('notes').replaceChildren(...state.bands.map((b, i) => el('div', {}, ...para(several(b) && modelNote(b)), ...(badges[i].length ? badges[i] : same(b)))));
   $('unusual').replaceChildren(...state.bands.map(b => el('div', {}, ...para(unusualNote(b)))));
+}
+
+// Links only: the official pages speak for themselves.
+function drawReports() {
+  const a = state.place && state.entry.area;
+  $('reports').hidden = !a?.office;
+  if (!a?.office) return;
+  $('stormLink').href = `https://forecast.weather.gov/product.php?site=${a.office}&issuedby=${a.office}&product=LSR`;
+  $('roadItem').hidden = !a.state;
+  if (a.state) { $('roadLink').href = `https://www.fhwa.dot.gov/trafficinfo/${a.state.toLowerCase()}.htm`; $('roadLink').textContent = `Road conditions in ${a.state === 'DC' ? 'the ' : ''}${STATES[a.state]}`; }
 }
 
 // The whole 48 hours in a headline and one sentence.
@@ -635,7 +652,7 @@ function render() {
   $('exampleTitle').hidden = !!p;
   $('limits').hidden = !p;
   if (!state.bands.length) { $('answer').hidden = true; return; }
-  drawAnswer(); drawDial(); drawStrip(); drawMeasured(); drawNotes(); drawRows(); drawCheck(); drawKey();
+  drawAnswer(); drawDial(); drawStrip(); drawMeasured(); drawNotes(); drawReports(); drawRows(); drawCheck(); drawKey();
   $('sure').hidden = $('check').hidden && ![$('notes'), $('unusual')].some(n => n.textContent);
   $('sureBtn').disabled = $('check').hidden && $('models').hidden && !$('unusual').textContent; // nothing to open
   select(state.picked ? state.sel : peakIndex());
@@ -825,8 +842,7 @@ function openPicker() {
 }
 $('place').onclick = $('emptySearch').onclick = openPicker;
 
-const STATES = 'AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,DC District of Columbia,FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada,NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming';
-const stateName = Object.fromEntries(STATES.split(',').map(s => [s.slice(0, 2), s.slice(3)]));
+const { PR, ...stateName } = STATES; // the place search lists Puerto Rico as a country
 const stateCode = Object.fromEntries(Object.entries(stateName).map(([k, v]) => [v, k]));
 // "chicago il" and "chicago illinois" become "chicago, il".
 const stateTail = new RegExp(`^(.*\\S)\\s+(${Object.entries(stateName).flat().join('|')})$`, 'i');
