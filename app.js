@@ -525,8 +525,11 @@ function drawStrip() {
     if (name) s.append(text(x(from) + wide / 2, SH - 2, 12, 700, name));
   });
   const p = hours.reduce((a, b) => (b.high > a.high ? b : a)), px = x(p.start) + w / 2, say = `${momentName(p.start, nowS(), hourOf, dayOf, day)}, ${clock(p.start)}: ${sp(p.high)} ${unitLabel()}`;
-  const wide = say.length * 6.3 + 26, left = Math.max(0, Math.min(SW - wide, px - wide / 2)), tip = Math.max(6, Math.min(SW - 6, px));
-  s.append(svg('rect', { x: left, y: 0, width: wide, height: 17, rx: 5, class: 'tagBox' }), svg('path', { d: `M${tip - 4.5} 16.5h9l-4.5 5z`, class: 'tagBox' }), svg('path', { d: `M${left + 11.5} 4l5 8.8h-10z`, class: 'tagText' }), text(left + wide / 2 + 6, 12.7, 11.5, 700, say, { class: 'tagText' }));
+  const words = svg('text', { y: 12.7, 'font-size': 11.5, 'font-weight': 700, class: 'tagText' }, say);
+  s.append(words); // measured in place: the box has to fit the words in any unit and language
+  const wide = (words.getComputedTextLength() || say.length * 7) + 29, left = Math.max(0, Math.min(SW - wide, px - wide / 2)), tip = Math.max(6, Math.min(SW - 6, px));
+  words.setAttribute('x', left + 21);
+  s.append(svg('rect', { x: left, y: 0, width: wide, height: 17, rx: 5, class: 'tagBox' }), svg('path', { d: `M${tip - 4.5} 16.5h9l-4.5 5z`, class: 'tagBox' }), svg('path', { d: `M${left + 12} 4l5 8.8h-10z`, class: 'tagText' }), words);
 }
 
 const niceName = n => (n === n.toUpperCase() ? n.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()) : n);

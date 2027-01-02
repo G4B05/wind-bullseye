@@ -319,6 +319,7 @@ test('the headline never hides strong wind that comes before the peak', () => {
   const coarse = (gust, force = 3) => { const hours = Array.from({ length: 48 }, (_, i) => ({ start: T0 + i * HOUR, high: gust(i), likely: null })); return headline(hours, { start: hours.reduce((a, h) => (h.high > a.high ? h : a)).start, force }, T0 + 60, t => (t < T0 + 20 * HOUR ? 'tonight' : 'Tue day')); };
   assert.equal(coarse(i => (i === 5 || i === 15 ? 20 + i / 100 : 5)), 'Very strong gusts tonight');
   assert.equal(coarse(i => (i === 5 || i === 10 || i === 15 ? 20 + i / 100 : 5)), 'Very strong gusts on and off tonight');
+  assert.match(headline(night, { start: T0 + 9 * HOUR, force: 3 }, T0, t => (t < T0 + 6 * HOUR ? 'later tonight' : 'Tue morning')), /^Very strong gusts later tonight, peaking Tue morning$/);
   // more than two
   assert.equal(run(i => (i % 12 === 5 ? 20 + i / 100 : 5), 3), 'Very strong gusts on and off from h5 until h41');
   // a lull of two hours is still the same spell

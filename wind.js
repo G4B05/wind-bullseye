@@ -341,7 +341,7 @@ export function headline(hours, peak, now, say) {
     low = Infinity;
   }
   const has = s => s.some(h => h.start === peak.start), when = t => (t <= now ? 'now' : say(t));
-  const from = w => (w === 'overnight' ? w : `from ${w}`), until = w => (w === 'overnight' ? 'through the night' : `until ${w}`);
+  const from = w => (/^(overnight|later)/.test(w) ? w : `from ${w}`), until = w => (w === 'overnight' ? 'through the night' : `until ${w}`);
   const first = spells[0], begin = when(first[0].start), peakWhen = say(peak.start), name = FORCE[force];
   if (spells.length > 2) {
     const end = say(spells.at(-1).at(-1).start);
