@@ -2,7 +2,7 @@
 export const HOUR = 3600;
 
 // Width in hours of each ring, centre outwards. Totals 48. Fine detail first, then longer blocks.
-export const BAND_HOURS = [3, 3, 6, 12, 12, 12];
+export const HOURS = 48;
 
 export const UNITS = {
   mph: { label: 'mph', k: 2.236936 },
@@ -153,13 +153,41 @@ export function gustChange(trend, band) {
 // Smaller changes are ordinary forecast noise and stay unmentioned: 5 mph.
 export const NOTABLE_CHANGE = 2.2;
 
+// The next 48 hours cut into the parts of the day people think in: morning from 6, afternoon from noon,
+// night from 6 PM. After the third part a day is one piece, so there are five or six. Pieces too short to
+// matter join their neighbor. Returns the length of each in hours; `hourOf` gives the local hour of a time.
+export function dayParts(start, hourOf) {
+  const parts = [];
+  for (let at = 0, n; at < HOURS; at += n) {
+    const isCut = h => h === 6 || h === 18 || (h === 12 && parts.length < 3);
+    n = 1;
+    while (at + n < HOURS && !isCut(hourOf(start + (at + n) * HOUR))) n++;
+    parts.push(n);
+  }
+  if (parts[0] < 2) parts.splice(0, 2, parts[0] + parts[1]);
+  if (parts.at(-1) < 3) parts.splice(-2, 2, parts.at(-2) + parts.at(-1));
+  return parts;
+}
+export const isNight = hour => hour >= 18 || hour < 6;
+// "Tonight", "Tue afternoon". `dayOf` counts local days, `weekday` names the day of a time.
+export function partName({ start, end }, now, hourOf, dayOf, weekday) {
+  const mid = (start + end) / 2, hours = (end - start) / HOUR, from = hourOf(start);
+  if (isNight(hourOf(mid))) { // a night belongs to the evening it begins with
+    const eve = mid - 6.5 * HOUR, days = dayOf(eve) - dayOf(now);
+    return days < 0 ? 'Overnight' : days === 0 ? 'Tonight' : `${weekday(eve)} night`;
+  }
+  const today = dayOf(mid) === dayOf(now), part = from < 12 && from + hours <= 13 ? 'morning' : from >= 10 ? 'afternoon' : 'day';
+  return today ? (part === 'day' ? 'Today' : `This ${part}`) : `${weekday(mid)} ${part}`;
+}
+const utcHour = t => Math.floor(t / HOUR) % 24;
+
 // Turn hourly arrays into rings starting at the current hour. Rings the data cannot fill are dropped.
-export function buildBands(hourly, now) {
+export function buildBands(hourly, now, hourOf = utcHour) {
   const start = Math.floor(now / HOUR) * HOUR;
   const index = new Map(hourly.time.map((t, i) => [t, i]));
   const bands = [];
   let offset = 0;
-  for (const hours of BAND_HOURS) {
+  for (const hours of dayParts(start, hourOf)) {
     const samples = [];
     for (let h = 0; h <= hours; h++) {
       const i = index.get(start + (offset + h) * HOUR);
@@ -195,7 +223,7 @@ export const likelyGust = b => (b.models.length > 2 ? Math.max(b.avg, median(b.m
 
 // Gusts hour by hour over the dial's 48 hours. Each entry covers `start` to one hour later.
 export function hourlyGusts(hourly, now) {
-  const first = Math.floor(now / HOUR) * HOUR, total = BAND_HOURS.reduce((a, b) => a + b, 0);
+  const first = Math.floor(now / HOUR) * HOUR, total = HOURS;
   const index = new Map(hourly.time.map((t, i) => [t, i])), out = [];
   for (let h = 1; h <= total; h++) {
     const i = index.get(first + h * HOUR);
@@ -379,17 +407,22 @@ export function parseCoords(q) {
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 }
 
-// Centre of the widest arc no wedge covers, so ring labels stay clear of the data.
-export function quietAngle(wedges) {
-  let best = 20, score = -Infinity;
-  for (let a = 5; a < 365; a += 5) {
-    if (a % 45 < 15 || a % 45 > 30) continue; // keep off the compass letters
-    let s = 0;
-    for (const w of wedges) {
-      const d = Math.abs(((a - w.mid + 540) % 360) - 180) - w.width / 2;
-      s += Math.min(d, 40) - (d < 12 ? 200 : 0);
-    }
-    if (s > score) { score = s; best = a % 360; }
+// Angle of the line the ring names sit on: near the top, or the bottom, where they cover the least data.
+// `wedges` has one { mid, width } per ring (null for none), `widths` the width of each name.
+export function labelAngle(wedges, widths, r0, r1) {
+  const step = (r1 - r0) / wedges.length;
+  let best = 0, least = Infinity;
+  for (const base of [0, 180]) for (let off = -40; off <= 40; off += 5) { // flatter, and the names would overlap
+    const a = (base + off) * Math.PI / 180;
+    let cost = base / 60 + Math.abs(off) / 20;
+    widths.forEach((w, i) => {
+      const r = r0 + (i + .5) * step, x = r * Math.sin(a), y = -r * Math.cos(a);
+      for (let u = -4; u <= 4; u++) for (const v of [-8, 0, 8]) {
+        const px = x + u * (w + 6) / 8, py = y + v, hit = wedges[Math.floor((Math.hypot(px, py) - r0) / step)];
+        if (hit && Math.abs(((Math.atan2(px, -py) * 180 / Math.PI - hit.mid + 540) % 360 + 360) % 360 - 180) < hit.width / 2) cost += 1;
+      }
+    });
+    if (cost < least) { least = cost; best = (base + off + 360) % 360; }
   }
   return best;
 }

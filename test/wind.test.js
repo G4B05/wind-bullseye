@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReports, pickReports, reportBox, reportQuery, inBox, parseArea, STATES, headline, outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, BAND_HOURS, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, quietAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { parseReports, pickReports, reportBox, reportQuery, inBox, parseArea, STATES, headline, outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, HOURS, dayParts, partName, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, labelAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -10,9 +10,8 @@ const series = (n, f) => {
 };
 
 test('rings cover exactly 48 contiguous hours from the current hour', () => {
-  assert.equal(BAND_HOURS.reduce((a, b) => a + b), 48);
   const b = buildBands(series(60, () => [5, 8, 90]), T0 + 2 * HOUR + 1700);
-  assert.equal(b.length, BAND_HOURS.length);
+  assert.ok(b.length >= 5);
   assert.equal(b[0].start, T0 + 2 * HOUR);
   assert.equal(b.at(-1).end - b[0].start, 48 * HOUR);
   b.slice(1).forEach((x, i) => assert.equal(x.start, b[i].end));
@@ -29,10 +28,10 @@ test('max gust takes the highest model and keeps the local figure', () => {
   h.gust_high = g.values;
   const b = buildBands(h, T0);
   assert.equal(b[0].gust, 18); assert.equal(b[0].localGust, 8);
-  assert.equal(b.length, BAND_HOURS.length); assert.equal(b.at(-1).gust, 8);
+  assert.ok(b.length >= 5); assert.equal(b.at(-1).gust, 8);
 });
 test('rings without data are dropped, not invented', () => {
-  assert.equal(buildBands(series(13, () => [5, 8, 90]), T0).length, 3);
+  assert.equal(buildBands(series(13, () => [5, 8, 90]), T0).length, 2);
   assert.equal(buildBands(series(13, () => [5, 8, 90]), T0 + 90 * HOUR).length, 0);
 });
 test('direction averages across north', () => {
@@ -73,10 +72,33 @@ test('gust figure is read from alert text', () => {
 test('unwrap keeps bullets and paragraphs', () => {
   assert.equal(unwrap('* WHAT...West winds\n25 mph.\n\n* WHERE...Bay\narea.'), '* WHAT...West winds 25 mph.\n\n* WHERE...Bay area.');
 });
-test('ring labels keep off the compass letters', () => {
-  for (let mid = 0; mid < 360; mid += 7) {
-    const off = quietAngle([{ mid, width: 60 }, { mid: mid + 90, width: 26 }]) % 45;
-    assert.ok(off >= 15 && off <= 30);
+test('ring names avoid the wedges and never lie so flat that they overlap', () => {
+  const widths = [85, 100, 60, 60, 70], off = a => Math.min(a, 360 - a, Math.abs(a - 180));
+  assert.equal(labelAngle(widths.map(() => ({ mid: 200, width: 60 })), widths, 40, 186), 0);
+  assert.equal(labelAngle(widths.map(() => ({ mid: 0, width: 140 })), widths, 40, 186), 180);
+  for (let mid = 0; mid < 360; mid += 7) assert.ok(off(labelAngle(widths.map((_, i) => (i ? { mid: mid + 20 * i, width: 50 } : null)), widths, 40, 186)) <= 40);
+});
+const local = shift => t => (((Math.floor(t / HOUR) + shift) % 24) + 24) % 24, dayAt = t => Math.floor(t / (24 * HOUR));
+test('parts of the day cover 48 hours whatever the time', () => {
+  const midnight = Math.ceil(T0 / 864e2) * 864e2, name = t => 'SunMonTueWedThuFriSat'.slice(new Date(t * 1000).getUTCDay() * 3).slice(0, 3);
+  const at = h => { const now = midnight + h * HOUR; let t = now; return dayParts(now, local(0)).map(n => [n, partName({ start: t, end: t += n * HOUR }, now + 600, local(0), dayAt, name)]); };
+  for (let h = 0; h < 24; h++) {
+    const p = at(h), names = p.map(x => x[1]);
+    assert.equal(p.reduce((a, x) => a + x[0], 0), HOURS);
+    assert.ok(p.length >= 5 && p.length <= 6, `${h}: ${names}`);
+    assert.equal(new Set(names).size, names.length, `${h}: ${names}`);
+    assert.ok(p.every(x => x[0] >= 2 && x[0] <= 14));
+  }
+  const d = i => name(midnight + i * 864e2 + HOUR);
+  assert.deepEqual(at(8), [[4, 'This morning'], [6, 'This afternoon'], [12, 'Tonight'], [12, `${d(1)} day`], [14, `${d(1)} night`]]);
+  assert.deepEqual(at(2).map(x => x[1]), ['Overnight', 'This morning', 'This afternoon', 'Tonight', `${d(1)} day`, `${d(1)} night`]);
+  assert.deepEqual(at(17).map(x => x[1]), ['Tonight', `${d(1)} morning`, `${d(1)} afternoon`, `${d(1)} night`, `${d(2)} day`]);
+  assert.equal(at(5)[0][1], 'This morning'); assert.equal(at(11)[0][1], 'This afternoon');
+});
+test('parts of the day survive a clock change', () => {
+  for (const shift of [1, -1]) for (let h = 0; h < 48; h++) { // clocks change at 2 AM, h hours from now
+    const p = dayParts(T0 - h * HOUR, t => local(t >= T0 + 2 * HOUR ? shift : 0)(t));
+    assert.equal(p.reduce((a, b) => a + b), HOURS); assert.ok(p.every(n => n > 1) && p.length <= 7);
   }
 });
 test('coordinates', () => {
@@ -213,7 +235,7 @@ test('past days are compared with the forecast made the day before', () => {
 
 test('the example on the start screen is a complete forecast', () => {
   const bands = buildBands(exampleForecast(T0 + 900).hourly, T0 + 900);
-  assert.equal(bands.length, BAND_HOURS.length);
+  assert.ok(bands.length >= 5);
   assert.ok(bands.some(b => b.gust > STRONG) && bands.every(b => b.models.length === 6));
 });
 

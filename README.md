@@ -9,7 +9,7 @@
 A static PWA showing 48 hours of wind on one dial. No build step, no API keys, no dependencies.
 
 - **Angle**: where the wind blows from. A wedge is centered on the period's mean direction (the notch), and widens as direction varies. A thin full ring means no steady direction.
-- **Rings**: time from now, center outwards: 3, 3, 6, 12, 12 and 12 h. Change `BAND_HOURS` in `wind.js`.
+- **Rings**: parts of the day, center outwards from now: morning, afternoon and night, then whole days and nights, 48 hours in all. Night rings are darker. The cuts are at 6 AM, noon and 6 PM local time (`dayParts` in `wind.js`). A dot marks the wedge with the strongest gusts.
 - **Color**: speed, in six groups of the Beaufort scale. The inner part of a wedge is the average, the outer edge the max gust, which is the highest of up to six models (`GUST_MODELS` in `app.js`). Average and direction come from the best local model.
 - **Shaded ring**: a wind alert covers some or all of that period. The alert's own gust figure is read from its text.
 
@@ -20,7 +20,7 @@ Deploy by copying the folder to any HTTPS host. Installing and location access n
 
 - **Since yesterday**: a change of 5 mph or more in max gust is noted, comparing the same hours and models with forecasts made about a day ago. ECMWF is not in that archive, so it is left out of the comparison.
 - **Band outside the rim**: where strong wind (gusts of 25 mph or more) usually comes from, using the 61 days around today's date in the past ten years at that spot. There can be more than one band, or none if strong wind is rare or comes from everywhere. Shown only when such gusts are forecast.
-- **Bars under the dial**: worst-case gust (highest model) for each of the 48 hours; the line is the likely gust (median of the models).
+- **Bars under the dial**: worst-case gust (highest model) for each of the 48 hours; the line is the likely gust (median of the models). Nights are shaded, lines mark midnights, and a label gives the day and hour of the peak.
 - **Measured wind**: the nearest US station with a valid reading under 90 minutes old. Within 10 km it replaces the estimate in the center; farther away, up to 40 km, it is only listed with its name and distance.
 - **How good was the forecast?**: for the past six days, the likely and worst-case gust forecast about a day ahead for the nearest working US station, next to the peak gust it measured. The forecast archive has no ECMWF gusts, so that model is left out. A verdict needs three days with measured gusts. Stations that read zero for days are skipped everywhere.
 - **The sentence at the top** describes the peak of the 48 hours. Its strength follows the likely gust, so a single pessimistic model only makes strong gusts "possible" (`outlook` in `wind.js`). It also names other times, before or after the peak, when gusts get about as strong (`headline`). In a calm forecast an active wind alert takes over the headline.
