@@ -154,8 +154,8 @@ export function gustChange(trend, band) {
 export const NOTABLE_CHANGE = 2.2;
 
 // The next 48 hours cut into the parts of the day people think in: morning from 6, afternoon from noon,
-// night from 6 PM. After the third part a day is one piece, so there are five or six. Pieces too short to
-// matter join their neighbor. Returns the length of each in hours; `hourOf` gives the local hour of a time.
+// night from 6 PM. After the third part a day is one piece, so there are five or six. Returns the length of
+// each in hours; `hourOf` gives the local hour of a time.
 export function dayParts(start, hourOf) {
   const parts = [];
   for (let at = 0, n; at < HOURS; at += n) {
@@ -164,21 +164,21 @@ export function dayParts(start, hourOf) {
     while (at + n < HOURS && !isCut(hourOf(start + (at + n) * HOUR))) n++;
     parts.push(n);
   }
-  if (parts[0] < 2) parts.splice(0, 2, parts[0] + parts[1]);
-  if (parts.at(-1) < 3) parts.splice(-2, 2, parts.at(-2) + parts.at(-1));
   return parts;
 }
 export const isNight = hour => hour >= 18 || hour < 6;
 // "Tonight", "Tue afternoon". `dayOf` counts local days, `weekday` names the day of a time.
 export function partName({ start, end }, now, hourOf, dayOf, weekday) {
-  const mid = (start + end) / 2, hours = (end - start) / HOUR, from = hourOf(start);
-  if (isNight(hourOf(mid))) { // a night belongs to the evening it begins with
-    const eve = mid - 6.5 * HOUR, days = dayOf(eve) - dayOf(now);
+  const hours = (end - start) / HOUR, from = hourOf(start);
+  if (isNight(from)) { // a night belongs to the evening it begins with
+    const eve = from < 12 ? start - (from + 2) * HOUR : start, days = dayOf(eve) - dayOf(now);
     return days < 0 ? 'Overnight' : days === 0 ? 'Tonight' : `${weekday(eve)} night`;
   }
-  const today = dayOf(mid) === dayOf(now), part = from < 12 && from + hours <= 13 ? 'morning' : from >= 10 ? 'afternoon' : 'day';
-  return today ? (part === 'day' ? 'Today' : `This ${part}`) : `${weekday(mid)} ${part}`;
+  const today = dayOf(start) === dayOf(now), part = from + hours <= 12 ? 'morning' : from >= 12 ? 'afternoon' : 'day';
+  return today ? (part === 'day' ? 'Today' : `This ${part}`) : `${weekday(start)} ${part}`;
 }
+// The name of one hour: that of its ring, or the morning or afternoon of a ring that is a whole day.
+export const momentName = (t, now, ...place) => partName({ start: t, end: t + HOUR }, now, ...place);
 const utcHour = t => Math.floor(t / HOUR) % 24;
 
 // Turn hourly arrays into rings starting at the current hour. Rings the data cannot fill are dropped.
@@ -314,13 +314,12 @@ export function outlook(likely, worst) {
   const g = likely ?? worst;
   return g >= 24.5 ? 4 : g >= 17.2 ? 3 : g >= STRONG ? 2 : worst >= STRONG ? 1 : 0;
 }
-// When, in words. Hours are local to the place, `days` is the number of midnights in between.
-export function whenWords(nowHour, days, hour, weekday) {
-  if (days === 0 && hour <= nowHour) return 'right now';
-  if (hour < 5) return days === 0 ? 'early this morning' : days === 1 ? 'overnight' : `early ${weekday}`;
-  const part = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
-  if (days === 0) return part === 'night' ? 'tonight' : `this ${part}`;
-  return `${days === 1 ? 'tomorrow' : weekday} ${part}`;
+// When, in words: the same names as the rings, so one moment is never called two things.
+export function whenWords(t, now, ...place) {
+  const name = momentName(t, now, ...place);
+  if (t <= now && now < t + HOUR) return 'right now';
+  const later = t > now && name !== 'Overnight' && name === momentName(now, now, ...place) ? 'later ' : '';
+  return later + name.replace(/^(This|Tonight|Overnight)/, w => w.toLowerCase());
 }
 // The headline. `hours` come from hourlyGusts, `peak` is { start, force } of the strongest period, and
 // `say` turns a time into words. It names when gusts first reach the top strength and when they return to
@@ -344,13 +343,16 @@ export function headline(hours, peak, now, say) {
   const has = s => s.some(h => h.start === peak.start), when = t => (t <= now ? 'now' : say(t));
   const from = w => (w === 'overnight' ? w : `from ${w}`), until = w => (w === 'overnight' ? 'through the night' : `until ${w}`);
   const first = spells[0], begin = when(first[0].start), peakWhen = say(peak.start), name = FORCE[force];
-  if (spells.length > 2) return `${name} on and off ${begin === 'now' ? '' : `${from(begin)} `}${until(say(spells.at(-1).at(-1).start))}`;
+  if (spells.length > 2) {
+    const end = say(spells.at(-1).at(-1).start);
+    return `${name} on and off ${end === begin ? end : `${begin === 'now' ? '' : `${from(begin)} `}${until(end)}`}`;
+  }
   if (spells.length === 2) {
     const again = has(spells[1]) ? peakWhen : say(spells[1][0].start);
     return `${name} ${begin}${again === begin ? '' : `, and again ${again}`}`;
   }
   // The highest gust can be a single model's, at a lower strength than the likely gusts of another time.
-  if (!has(first) && peak.start > first[0].start) return `${name} ${begin}, ${['', 'possible', 'strong', 'very strong'][peak.force]} again ${peakWhen}`;
+  if (!has(first) && peak.start > first[0].start && begin !== peakWhen) return `${name} ${begin}, ${['', 'possible', 'strong', 'very strong'][peak.force]} again ${peakWhen}`;
   const steady = !has(first) || begin === peakWhen || peakWhen === 'right now';
   const before = hours.filter(h => h.start < first[0].start && level(h) > 0);
   if (before.length) { // weaker, but sooner

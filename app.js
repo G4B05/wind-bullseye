@@ -1,4 +1,4 @@
-import { parseReports, pickReports, reportQuery, inBox, REPORT_KM, parseArea, STATES, headline, outlook, whenWords, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, HOURS, isNight, partName, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, labelAngle } from './wind.js';
+import { parseReports, pickReports, reportQuery, inBox, REPORT_KM, parseArea, STATES, headline, outlook, whenWords, momentName, directionWord, exampleForecast, CHECK_DAYS, pastDays, measuredDay, isDead, forecastDay, verdict, likelyGust, hourlyGusts, nearbyStations, parseObservation, isCurrent, NEAR_KM, STRONG, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, NOTABLE_CHANGE, HOURS, isNight, partName, isDue, ALL_CLEAR_AGE, highestGusts, UNITS, STEP_NAMES, stepEdges, forceName, stepOf, conv, compass, buildBands, parseAlerts, liveAlerts, alertsDuring, isWind, unwrap, parseCoords, labelAngle } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -325,7 +325,7 @@ function drawDial() {
   });
   $('tintKey').hidden = !shaded;
   const ringOf = (i, cls) => svg('circle', { cx: C, cy: C, r: rAt(i + .5), 'stroke-width': rAt(1) - rAt(0), class: cls });
-  state.bands.forEach((b, i) => { if (isNight(hourOf((b.start + b.end) / 2))) d.append(ringOf(i, 'night')); });
+  state.bands.forEach((b, i) => { if (isNight(hourOf(b.start))) d.append(ringOf(i, 'night')); });
   d.append(svg('g', { id: 'selG' })); // a soft shade behind everything drawn on the ring
   for (let a = 0; a < 360; a += 45) {
     const [x1, y1] = pt(R0, a), [x2, y2] = pt(R1, a);
@@ -352,11 +352,11 @@ function drawDial() {
     d.append(svg('line', { x1, y1, x2, y2, class: 'mean' }));
   });
 
-  // A dot on the strongest wedge; the bars below say when.
+  // A triangle on the strongest wedge; the bars below carry the same one and say when.
   const top = peakIndex();
   if (!state.bands[top].variable) {
     const [cx, cy] = pt(rAt(top) + (rAt(1) - rAt(0)) * .8, wedges[top].mid);
-    d.append(svg('circle', { cx, cy, r: 4.5, class: 'peakDot' }));
+    d.append(svg('path', { d: `M${cx} ${cy - 6}l6 10.5h-12z`, class: 'peakMark' }));
   }
 
   // Every ring carries the name of its part of the day.
@@ -462,9 +462,8 @@ function drawAnswer() {
   if (!state.place) return;
   const b = state.bands[peakIndex()], likely = likelyGust(b), u = unitLabel(), hours = hourlyGusts(state.data.hourly, nowS());
   const top = hours.filter(h => h.start >= b.start && h.start < b.end).reduce((a, h) => (h.high > a.high ? h : a));
-  const when = whenWords(hourOf(nowS()), dayOf(top.start) - dayOf(nowS()), hourOf(top.start), fmt(top.start, { weekday: 'short' }));
+  const say = t => whenWords(t, nowS(), hourOf, dayOf, day), when = say(top.start);
   const force = outlook(likely, b.gust), from = b.variable ? 'from changing directions' : `from the ${directionWord(b.mean)}`;
-  const say = t => whenWords(hourOf(nowS()), dayOf(t) - dayOf(nowS()), hourOf(t), fmt(t, { weekday: 'short' }));
   const at = when === 'right now' ? 'now' : `around ${clock(top.start)} ${day(top.start)}`, alert = state.live.find(isWind);
   if (force) {
     $('answerTitle').textContent = headline(hours, { start: top.start, force }, nowS(), say);
@@ -490,6 +489,7 @@ function drawStrip() {
   const s = $('strip'), hours = hourlyGusts(state.data.hourly, nowS()), t0 = stripStart(), x = t => Math.max(0, Math.min(SW, (t - t0) / 3600 * SW / 48));
   s.replaceChildren();
   if (!hours.length) return;
+  s.append(svg('rect', { x: 0, y: 0, width: hours.length * SW / 48, height: BASE, class: 'stripFace' }));
   for (const a of state.live.filter(isWind)) {
     const from = x(a.start ?? t0), to = x(a.end ?? t0 + 48 * 3600);
     if (to > from) s.append(svg('rect', { x: from, y: 0, width: to - from, height: BASE, class: 'tintBlock ' + level(a.severity) }));
@@ -524,9 +524,9 @@ function drawStrip() {
     const name = [long === 'Tomorrow' ? both : long, long, short].find(t => t.length * 7.2 + 4 < wide);
     if (name) s.append(text(x(from) + wide / 2, SH - 2, 12, 700, name));
   });
-  const p = hours.reduce((a, b) => (b.high > a.high ? b : a)), px = x(p.start) + w / 2, say = `${dayName(p.start)} ${clock(p.start)}, ${sp(p.high)} ${unitLabel()}`;
-  const wide = say.length * 6.5 + 12, left = Math.max(0, Math.min(SW - wide, px - wide / 2)), tip = Math.max(6, Math.min(SW - 6, px));
-  s.append(svg('rect', { x: left, y: 0, width: wide, height: 17, rx: 5, class: 'tagBox' }), svg('path', { d: `M${tip - 4.5} 16.5h9l-4.5 5z`, class: 'tagBox' }), text(left + wide / 2, 12.7, 11.5, 700, say, { class: 'tagText' }));
+  const p = hours.reduce((a, b) => (b.high > a.high ? b : a)), px = x(p.start) + w / 2, say = `${momentName(p.start, nowS(), hourOf, dayOf, day)}, ${clock(p.start)}: ${sp(p.high)} ${unitLabel()}`;
+  const wide = say.length * 6.3 + 26, left = Math.max(0, Math.min(SW - wide, px - wide / 2)), tip = Math.max(6, Math.min(SW - 6, px));
+  s.append(svg('rect', { x: left, y: 0, width: wide, height: 17, rx: 5, class: 'tagBox' }), svg('path', { d: `M${tip - 4.5} 16.5h9l-4.5 5z`, class: 'tagBox' }), svg('path', { d: `M${left + 11.5} 4l5 8.8h-10z`, class: 'tagText' }), text(left + wide / 2 + 6, 12.7, 11.5, 700, say, { class: 'tagText' }));
 }
 
 const niceName = n => (n === n.toUpperCase() ? n.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()) : n);

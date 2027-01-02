@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReports, pickReports, reportBox, reportQuery, inBox, parseArea, STATES, headline, outlook, whenWords, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, HOURS, dayParts, partName, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, labelAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
+import { parseReports, pickReports, reportBox, reportQuery, inBox, parseArea, STATES, headline, outlook, whenWords, momentName, directionWord, STRONG, exampleForecast, pastDays, measuredDay, isDead, forecastDay, verdict, median, likelyGust, hourlyGusts, distanceKm, nearbyStations, parseObservation, isCurrent, pastWindows, usualDirections, isUnusual, arcName, agreement, pairGusts, gustChange, archiveDay, isDue, highestGusts, HOURS, dayParts, partName, HOUR, buildBands, directionStats, compass, parseAlerts, liveAlerts, alertsDuring, unwrap, statedGust, parseCoords, labelAngle, stepOf, stepEdges, forceName, UNITS } from '../wind.js';
 
 const T0 = 1798416000; // on the hour
 const series = (n, f) => {
@@ -87,18 +87,43 @@ test('parts of the day cover 48 hours whatever the time', () => {
     assert.equal(p.reduce((a, x) => a + x[0], 0), HOURS);
     assert.ok(p.length >= 5 && p.length <= 6, `${h}: ${names}`);
     assert.equal(new Set(names).size, names.length, `${h}: ${names}`);
-    assert.ok(p.every(x => x[0] >= 2 && x[0] <= 14));
+    assert.ok(p.every(x => x[0] >= 1 && x[0] <= 12));
   }
   const d = i => name(midnight + i * 864e2 + HOUR);
-  assert.deepEqual(at(8), [[4, 'This morning'], [6, 'This afternoon'], [12, 'Tonight'], [12, `${d(1)} day`], [14, `${d(1)} night`]]);
+  assert.deepEqual(at(8), [[4, 'This morning'], [6, 'This afternoon'], [12, 'Tonight'], [12, `${d(1)} day`], [12, `${d(1)} night`], [2, `${d(2)} morning`]]);
   assert.deepEqual(at(2).map(x => x[1]), ['Overnight', 'This morning', 'This afternoon', 'Tonight', `${d(1)} day`, `${d(1)} night`]);
-  assert.deepEqual(at(17).map(x => x[1]), ['Tonight', `${d(1)} morning`, `${d(1)} afternoon`, `${d(1)} night`, `${d(2)} day`]);
-  assert.equal(at(5)[0][1], 'This morning'); assert.equal(at(11)[0][1], 'This afternoon');
+  assert.deepEqual(at(18).map(x => x[1]), ['Tonight', `${d(1)} morning`, `${d(1)} afternoon`, `${d(1)} night`, `${d(2)} day`]);
+  assert.deepEqual(at(5)[0], [1, 'Overnight']); assert.deepEqual(at(17)[0], [1, 'This afternoon']);
+});
+test('every hour goes by the name of its ring', () => {
+  const midnight = Math.ceil(T0 / 864e2) * 864e2, name = t => 'SunMonTueWedThuFriSat'.slice(new Date(t * 1000).getUTCDay() * 3).slice(0, 3);
+  for (let h = 0; h < 24; h++) {
+    const start = midnight + h * HOUR, now = start + 600; let t = start;
+    for (const n of dayParts(start, local(0))) {
+      const ring = partName({ start: t, end: t + n * HOUR }, now, local(0), dayAt, name);
+      for (const end = t + n * HOUR; t < end; t += HOUR) {
+        const hour = momentName(t, now, local(0), dayAt, name);
+        assert.ok(hour === ring || (/ day$/.test(ring) && hour.replace(/ (morning|afternoon)$/, ' day') === ring), `${h}: ${hour} in ${ring}`);
+      }
+    }
+  }
+});
+test('ring names stay distinct when the clocks change', () => {
+  for (const [timeZone, from] of [['Australia/Adelaide', Date.UTC(2027, 3, 2)], ['America/New_York', Date.UTC(2027, 2, 12)], ['America/New_York', Date.UTC(2027, 10, 5)]]) {
+    const f = (l, o) => { const x = new Intl.DateTimeFormat(l, { timeZone, ...o }); return t => x.format(t * 1000); };
+    const h = f('en-US', { hour: 'numeric', hourCycle: 'h23' }), d = f('en-CA'), name = f('en-US', { weekday: 'short' });
+    const place = [t => +h(t), t => Date.parse(d(t)) / 864e5, name];
+    for (let k = 0; k < 72; k++) {
+      const start = from / 1000 + k * HOUR; let t = start;
+      const names = dayParts(start, place[0]).map(n => partName({ start: t, end: t += n * HOUR }, start + 60, ...place));
+      assert.equal(new Set(names).size, names.length, `${timeZone} ${k}: ${names}`);
+    }
+  }
 });
 test('parts of the day survive a clock change', () => {
   for (const shift of [1, -1]) for (let h = 0; h < 48; h++) { // clocks change at 2 AM, h hours from now
     const p = dayParts(T0 - h * HOUR, t => local(t >= T0 + 2 * HOUR ? shift : 0)(t));
-    assert.equal(p.reduce((a, b) => a + b), HOURS); assert.ok(p.every(n => n > 1) && p.length <= 7);
+    assert.equal(p.reduce((a, b) => a + b), HOURS); assert.ok(p.length <= 7);
   }
 });
 test('coordinates', () => {
@@ -241,15 +266,15 @@ test('the example on the start screen is a complete forecast', () => {
 
 test('the answer in words', () => {
   assert.deepEqual([[5, 8], [8, 13], [12, 20], [18, 22], [25, 30], [null, 13], [null, 5]].map(a => outlook(...a)), [0, 1, 2, 3, 4, 2, 0]);
-  const w = (...a) => whenWords(...a, 'Wednesday');
-  assert.equal(w(14, 0, 14), 'right now');
-  assert.equal(w(14, 0, 16), 'this afternoon');
-  assert.equal(w(14, 0, 22), 'tonight');
-  assert.equal(w(1, 0, 4), 'early this morning');
-  assert.equal(w(22, 1, 3), 'overnight');
-  assert.equal(w(22, 1, 8), 'tomorrow morning');
-  assert.equal(w(22, 2, 3), 'early Wednesday');
-  assert.equal(w(22, 2, 18), 'Wednesday evening');
+  const midnight = Math.ceil(T0 / 864e2) * 864e2, name = t => 'SunMonTueWedThuFriSat'.slice(new Date(t * 1000).getUTCDay() * 3).slice(0, 3);
+  const w = (now, h) => whenWords(midnight + h * HOUR, midnight + now * HOUR + 60, local(0), dayAt, name), d = i => name(midnight + i * 864e2);
+  assert.equal(w(14, 14), 'right now');
+  assert.equal(w(14, 16), 'later this afternoon'); assert.equal(w(20, 26), 'later tonight');
+  assert.equal(w(10, 17), 'this afternoon'); // not "this evening": the ring is called "This afternoon"
+  assert.equal(w(14, 22), 'tonight'); assert.equal(w(14, 26), 'tonight');
+  assert.equal(w(1, 4), 'overnight'); assert.equal(w(1, 20), 'tonight');
+  assert.equal(w(22, 32), `${d(1)} morning`);
+  assert.equal(w(23, 49), `${d(1)} night`); // 1 AM two days on belongs to the night before
   assert.deepEqual([0, 117, 359, 200].map(directionWord), ['north', 'southeast', 'north', 'south']);
 });
 
@@ -290,6 +315,10 @@ test('the headline never hides strong wind that comes before the peak', () => {
   // "from overnight" is not English
   const night = Array.from({ length: 48 }, (_, i) => ({ start: T0 + i * HOUR, high: i > 3 && i < 12 ? 20 + (i === 9) : 5, likely: null }));
   assert.equal(headline(night, { start: T0 + 9 * HOUR, force: 3 }, T0, t => (t < T0 + 6 * HOUR ? 'overnight' : 'tomorrow morning')), 'Very strong gusts overnight, peaking tomorrow morning');
+  // spells in the same part of the day are named once
+  const coarse = (gust, force = 3) => { const hours = Array.from({ length: 48 }, (_, i) => ({ start: T0 + i * HOUR, high: gust(i), likely: null })); return headline(hours, { start: hours.reduce((a, h) => (h.high > a.high ? h : a)).start, force }, T0 + 60, t => (t < T0 + 20 * HOUR ? 'tonight' : 'Tue day')); };
+  assert.equal(coarse(i => (i === 5 || i === 15 ? 20 + i / 100 : 5)), 'Very strong gusts tonight');
+  assert.equal(coarse(i => (i === 5 || i === 10 || i === 15 ? 20 + i / 100 : 5)), 'Very strong gusts on and off tonight');
   // more than two
   assert.equal(run(i => (i % 12 === 5 ? 20 + i / 100 : 5), 3), 'Very strong gusts on and off from h5 until h41');
   // a lull of two hours is still the same spell

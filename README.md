@@ -9,7 +9,7 @@
 A static PWA showing 48 hours of wind on one dial. No build step, no API keys, no dependencies.
 
 - **Angle**: where the wind blows from. A wedge is centered on the period's mean direction (the notch), and widens as direction varies. A thin full ring means no steady direction.
-- **Rings**: parts of the day, center outwards from now: morning, afternoon and night, then whole days and nights, 48 hours in all. Night rings are darker. The cuts are at 6 AM, noon and 6 PM local time (`dayParts` in `wind.js`). A dot marks the wedge with the strongest gusts.
+- **Rings**: parts of the day, center outwards from now: morning, afternoon and night, then whole days and nights, 48 hours in all. Night rings are darker. The cuts are at 6 AM, noon and 6 PM local time (`dayParts` in `wind.js`). A triangle marks the wedge with the strongest gusts. The headline and the peak label use the same names (`momentName`).
 - **Color**: speed, in six groups of the Beaufort scale. The inner part of a wedge is the average, the outer edge the max gust, which is the highest of up to six models (`GUST_MODELS` in `app.js`). Average and direction come from the best local model.
 - **Shaded ring**: a wind alert covers some or all of that period. The alert's own gust figure is read from its text.
 
